@@ -4185,8 +4185,10 @@ func (self *SendSequence) sendWithSetContract(
 			}
 		}
 	}
-	recordTransferFirstSend(len(item.transferFrameBytes))
 	if err == nil {
+		// a write that never reached the wire is not a first send; resends
+		// already record only on success
+		recordTransferFirstSend(len(item.transferFrameBytes))
 		// a write that never reached a carrier says nothing about the destination,
 		// and neither does one that asked for no acknowledgement: nothing is
 		// expected back, so its silence is not evidence the client is gone.
