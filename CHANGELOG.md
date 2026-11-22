@@ -9,6 +9,7 @@
 - **A URnetwork Neon color theme for `urnet-tools top`.** The `m` menu `Theme` row and `--theme neon` select it, and the choice is saved as `theme` in `top.conf`. It uses the brand palette: green `#87FB67` for traffic, pale lime `#EFF7BB` for warnings, coral `#FF6F7A` for errors and packets, and blue `#007ACC` and `#0099FF` for IPv6 and H1+. Each role carries an xterm 256 entry and a base 16 color of its own, so the accents keep their hue on a terminal without truecolor. The default theme and every saved golden are unchanged.
 
 - **Pages in `urnet-tools top`.** Page 1 is the dashboard, page 2 the mirrored transfer chart, page 3 billable traffic by direction, page 4 total traffic by direction, and page 5 the transport mix of the last 60 seconds. Move with `]` or `[`, `PageDown` or `PageUp`, a digit, or a click on the strip. The strip is on by default and `p` hides it or shows it again.
+- **An IPv4 / IPv6 page in `urnet-tools top`.** Page 6 draws billable traffic with IPv4 and IPv6 as two curves per half, upload above the centre line and download below it. IPv4 keeps the green of the other pages and IPv6 uses the URnetwork blue, with the `#` and `+` glyphs in a theme without colour. The legend, the corner averages and the peak labels carry both figures, and a share bar under the box title states the window split, for example `IPv4 78%  IPv6 22%`, or `idle` for a window with no traffic. The page appears only when the provider reports the split. `--demo` now splits its lanes by family too.
 
 - **Peak rates in the Now panel of `urnet-tools top`.** The panel keeps the highest live, one minute and five minute rate for billable and for total traffic since top started. A one or five minute peak counts only once its window is full, and the cell shows a dash until then. The block is left out when the column has no rows to spare.
 
@@ -1106,7 +1107,6 @@ The first tag of 2026-08-28. Its code is identical to `v2026.8.28-1031582360-mes
 ### Breaking Changes
 
 - **`urnet-tools` is now a Go binary** (#345): drop-in at the same path; operators on multi-provider boxes must now specify a target (`--unit` / `--user` / `--network` / `--network-id` / `--state-dir`) — the tool refuses to guess.
-
 
 ### Added
 
