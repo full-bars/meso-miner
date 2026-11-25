@@ -26,6 +26,7 @@
 - **IPv4 versus IPv6 traffic.** The provider counts IPv6 traffic beside the existing billable and total byte counters, receive and send, and IPv4 is the difference, so an IPv4 packet costs nothing extra. IPv6 counters are not persisted and read as zero after a restart.
 - **IPv6 metrics.** `urnet_traffic_v6_bytes_total{kind="billable"|"total",dir="rx"|"tx"}` reports the IPv6 share of traffic across proxies. See docs/Monitoring.md.
 
+- **A Docker urnet-tools dispatcher.** The image keeps the shell wrapper for the commands it already owns and routes only Go-only commands, including `top`, `direct`, `usage`, `sn-status`, `rename`, `proxy paste` and `proxy audit`, to the Go client. The dispatcher is checked by an offline contract test in CI.
 - **TLS handshake cancellation metric.** `urnet_tls_handshake_cancel_total` counts TLS handshakes that were cancelled before they completed. The labels are `source` (`parent_lifetime`, `session_retired`, `control_enqueue_rejected`, `epoch_retired` or `unknown`), `role` (`client` or `server`) and `companion` (`true` or `false`). Every cancellation in a wave is counted, so a canary can watch the metric for waves.
 
 - Proxy IPv6 capability probing. The background sweep checks proxies for IPv6 egress alongside the UDP relay check, controlled live by the `proxy_ipv6_probe` key and `URNETWORK_PROXY_IPV6_PROBE` environment variable.
