@@ -415,16 +415,7 @@ var sendTopScanRequest = func(sockPath string) (controlResponse, error) {
 
 func (m *topModel) triggerProxyScan() {
 	sockPath := filepath.Join(m.provider().StateDir, "provider.sock")
-	resp, err := sendTopScanRequest(sockPath)
-	if err != nil {
-		m.setNotice("proxy scan: " + err.Error())
-		return
-	}
-	if !resp.OK {
-		m.setNotice("proxy scan: " + resp.Error)
-		return
-	}
-	m.setNotice("proxy scan " + resp.Value)
+	sendTopScanRequest(sockPath)
 }
 
 // wantFetch reports whether a snapshot should be requested now and, if so,
