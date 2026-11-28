@@ -5,6 +5,7 @@
 - Gossip peering skips extender addresses in dial backoff and reports backoff, unavailable addresses and gate denials separately.
 
 ### Added
+- **IPv4 / IPv6 split in the Now panel of `urnet-tools top`.** Page 1 adds `v4 / v6` rows under `billable`, `total`, `billed` and `moved` when the provider reports IP family counters and the terminal has rows to spare. Rate rows read the snapshot family block and byte rows derive both halves from the same live proxy counter reply. On shorter screens the split rows drop first to keep Resources and Extender visible.
 
 - **A URnetwork Neon color theme for `urnet-tools top`.** The `m` menu `Theme` row and `--theme neon` select it, and the choice is saved as `theme` in `top.conf`. It uses the brand palette: green `#87FB67` for traffic, pale lime `#EFF7BB` for warnings, coral `#FF6F7A` for errors and packets, and blue `#007ACC` and `#0099FF` for IPv6 and H1+. Each role carries an xterm 256 entry and a base 16 color of its own, so the accents keep their hue on a terminal without truecolor. The default theme and every saved golden are unchanged.
 

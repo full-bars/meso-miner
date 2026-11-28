@@ -194,6 +194,10 @@ The Now panel keeps the highest live, one minute and five minute rate it has see
 
 The logo draws as a splash when top starts, as a dim watermark in a graph that has no data yet, and in the About window on `A`. Turn it off with `--no-logo`, `URNET_NO_LOGO=1` or `ui.logo = off` in the top settings file. The same switches keep the artwork out of the version output, the help pages, the full status view and the installer welcome.
 
+## IPv4 / IPv6 split in the Now panel
+
+When the provider reports IP family counters and the terminal has rows to spare, the Now panel adds a `v4 / v6` row under `billable`, `total`, `billed` and `moved`. The rate rows come from the snapshot family block and use the IPv4 and IPv6 palette colors. The byte rows under `billed` and `moved` derive both figures from the same live proxy counter reading so a proxy respawn keeps both halves on one baseline. On a 24-row terminal or when an extender box needs the height, these rows drop first and leave the rest of the panel intact. Older providers omit the rows.
+
 ## The Transports page
 
 Page 5 draws the share of the window's traffic that each transport carried, in the shape of the client app's transport bar. It appears once the provider has answered with a transport block, and it stays out of the strip on a provider that predates the block.
