@@ -3506,7 +3506,7 @@ func (self *SendSequence) Run() {
 				}
 				if disposition.transportType != "" || disposition.unreliable || disposition.reliable {
 					self.observeCarrierWrite(item, disposition)
-					self.noteYieldSend(len(resendBytes))
+					self.recordDestinationWrite(len(resendBytes), true)
 				}
 
 				recordTransferResend(len(resendBytes), item.sendCount+1)
@@ -4175,8 +4175,10 @@ func (self *SendSequence) sendWithSetContract(
 	}
 	recordTransferFirstSend(len(item.transferFrameBytes))
 	if err == nil {
-		// a write that never reached a carrier says nothing about the destination
-		self.noteYieldSend(len(item.transferFrameBytes))
+		// a write that never reached a carrier says nothing about the destination,
+		// and neither does one that asked for no acknowledgement: nothing is
+		// expected back, so its silence is not evidence the client is gone.
+		self.recordDestinationWrite(len(item.transferFrameBytes), ack)
 		self.observeCarrierWrite(item, disposition)
 	}
 
@@ -7687,11 +7689,12 @@ func MessageByteCount(frames []*protocol.Frame) ByteCount {
 // 	return messages
 // }
 
-// noteYieldSend records a frame written to this sequence's destination.
-func (self *SendSequence) noteYieldSend(byteCount int) {
+// recordDestinationWrite counts a frame written to this sequence's destination
+// and tracks silence for ACK traffic.
+func (self *SendSequence) recordDestinationWrite(byteCount int, expectsAck bool) {
 	control := self.destination.IsControlDestination()
 	recordTransferDestinationSend(control, byteCount)
-	if self.sendBuffer == nil || control {
+	if !expectsAck || self.sendBuffer == nil || control {
 		return
 	}
 	self.sendBuffer.yieldFor(self.destination.DestinationId).noteSend(byteCount, time.Now().UnixNano())
