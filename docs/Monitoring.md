@@ -10,7 +10,7 @@ It takes two steps: turn metrics on at each provider, then start the bundle on a
 
 The IPv6 counters start at zero on every provider start and are never persisted, so the persisted byte totals read as IPv4 until new IPv6 traffic arrives. They never decrease: a proxy that leaves keeps its IPv6 bytes in the counter.
 
-The base series they pair with are `urnet_proxy_billable_bytes_total` (billable) and `urnet_proxy_bytes_total` (total), summed over `proxy`. Their `direction="in"` matches `dir="rx"` and `direction="out"` matches `dir="tx"`. Those per-proxy series end when a proxy leaves, so their sum can drop below the IPv6 counter. Work out IPv4 from rates over one window, the base sum's rate minus the IPv6 rate, clamped at 0. Raw totals can give a negative IPv4 figure.
+The base series they pair with are `urnet_proxy_billable_bytes_total` (billable) and `urnet_proxy_bytes_total` (total), summed over `proxy`. Their `direction="in"` matches `dir="rx"` and `direction="out"` matches `dir="tx"`. Those per-proxy series end when a proxy leaves, so their sum can drop below the IPv6 counter. Work out IPv4 from rates over one window. Take `rate()` of each proxy's series first and then sum, for example `sum(rate(urnet_proxy_bytes_total{direction="in"}[5m]))`, and subtract `rate(urnet_traffic_v6_bytes_total{kind="total",dir="rx"}[5m])`. Clamp the result at 0. Summing first and then taking the rate turns a departing proxy into a false spike, and raw totals can give a negative IPv4 figure.
 
 The family means different things for the two kinds:
 
