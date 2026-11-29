@@ -32,7 +32,7 @@
 
 - Status, top and metrics report IPv6 proxy counts and UDP relay capability. The top proxy popup displays IPv6 exit status and exit address.
 - Extender carrier traffic splits by IP family (IPv4 and IPv6) in extender status, top and metrics.
-- Extender carrier Prometheus metrics include the family label (v4, v6) with bounded cardinality.
+- Extender carrier Prometheus metrics include the family label (v4, v6) with bounded cardinality. `urnet_extender_carrier_bytes_total` and `urnet_extender_carrier_connections` gain the `family` label, and their series without it stop. A graph or alert on the old series needs `sum by (carrier, direction)` or `sum by (carrier)`.
 
 - Show cached proxy TCP and UDP exit addresses in the local popup.
 
