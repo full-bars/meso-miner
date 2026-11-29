@@ -957,6 +957,8 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			m.drag, m.lastPress = nil, topPress{}
 			m.about, m.help = true, false
 		case 'S':
+			// The scan keeps a key of its own so the family page can start
+			// one too.
 			if !m.overview && !m.help && !m.menu && m.panel == "" && m.drag == nil {
 				m.triggerProxyScan()
 			}
@@ -1044,7 +1046,9 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			if pageKeys {
 				m.togglePageStrip()
 			}
-		case 's', 'S':
+		case 's':
+			// Page 6 switches between one combined chart and one chart per
+			// family.
 			if pageKeys && m.selectedPage().id == familyPageID {
 				m.familySplit = !m.familySplit
 			}
