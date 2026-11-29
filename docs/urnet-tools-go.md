@@ -179,7 +179,7 @@ urnet-tools top --theme neon
 `urnet-tools top` groups its graph screens into pages. The strip under the header lists the pages the provider has data for and marks the one on screen:
 
 ```
-[1 Overview] [2 Remote] [3 Billable] [4 Total] [5 Transports]
+[1 Overview] [2 Remote] [3 Billable] [4 Total] [5 Transports] [6 IPv4 / IPv6]
 ```
 
 Press `]` or `[`, or `PageDown` and `PageUp`, to move between pages. A number key goes straight to a page, and a click on a strip tab does the same. The strip is on by default and `p` hides it or shows it again. A hidden strip gives its row back to the graphs. Page 1 keeps the dashboard that earlier versions drew.
@@ -193,6 +193,10 @@ The Now panel keeps the highest live, one minute and five minute rate it has see
 `K` switches between mouse mode and keyboard mode, and the footer names the mode that is on. Keyboard mode leaves the terminal's own text selection alone. `--no-mouse` starts in keyboard mode. `c` copies the current screen to the clipboard and the message says which path ran.
 
 The logo draws as a splash when top starts, as a dim watermark in a graph that has no data yet, and in the About window on `A`. Turn it off with `--no-logo`, `URNET_NO_LOGO=1` or `ui.logo = off` in the top settings file. The same switches keep the artwork out of the version output, the help pages, the full status view and the installer welcome.
+
+## IPv4 / IPv6 split in the Now panel
+
+When the provider reports IP family counters and the terminal has rows to spare, the Now panel adds `ipv4` and `ipv6` rows under `billable`, `total`, `billed` and `moved`. Each row aligns its figure under the row above it and shows that family's whole-number share at the right edge of the box. The share is omitted when both halves are zero or when the box is too narrow for a space before the percent. The rate rows read the snapshot family block and use the IPv4 and IPv6 palette colors. The byte rows under `billed` and `moved` derive both halves from the same live proxy counter reading so a proxy respawn keeps them on one baseline. On shorter terminals or when an extender box needs the height, the byte pairs drop first and the rate pairs drop next to keep Resources and Extender visible. Older providers omit the rows.
 
 ## The Transports page
 
@@ -222,6 +226,21 @@ The bar is one row across the content width. Each kind takes a run of cells in p
 The legend gives the whole percent of each kind that carried traffic. Whole percents add up to exactly 100, and the largest remainder takes the spare point where one is needed. The footer lists every kind the provider runs that carried nothing, with a hollow marker, so a kind that sat out is not read as a zero share. A window with no traffic at all says `idle`, draws the bar as empty cells and lists every kind in the footer.
 
 The table repeats the window per kind, with the payload as a rate over the span, and the live connection gauge. Only the two H1 carriers report a gauge. The line under the table splits the live H1 connections over the two carriers, because one total would hide which carrier carries the traffic. A counter that went down, for example when a proxy is removed, is skipped instead of read as negative traffic, so that kind shows as unused for the window.
+
+## IPv4 and IPv6 traffic
+
+Page 6 splits billable traffic by IP version. It uses the same mirrored layout as the direction pages, with two curves in each half:
+
+- IPv4 is drawn in the green the other pages use.
+- IPv6 is drawn in the URnetwork blue. The colorblind theme uses its accent, and a theme without colour tells the two apart by the `#` and `+` glyphs. A `*` marks a cell where the IPv4 and IPv6 curves overlap.
+
+Each half carries two series, so the legend, the corner averages and the peak label all name both figures, in the same order as the legend. The bold line under the box title is the window share, for example `IPv4 78%  IPv6 22%`. The two percentages are whole numbers and always add to 100, IPv6 taking the remainder. A window with no traffic reads `IPv4 0%  IPv6 0%  idle`.
+
+Press `s` on page 6 to switch between the combined view and a split view with one chart per family. In split view, IPv4 and IPv6 each get a title row and their own scale, so a small IPv6 flow fills its own chart height. The two charts stack vertically when the box is tall enough, move side by side on shorter wide screens, and fall back to the combined chart when the screen has too little room. The choice lasts for the current session only.
+
+The provider counts IPv6 traffic and derives IPv4 by subtraction, so both curves are real figures from the same second. The IPv6 counters start at zero on every provider start and are not persisted, so a provider that just restarted reads as IPv4 until new IPv6 traffic arrives.
+
+The page appears only when the provider reports the split. A provider that predates it keeps its pages and offers no IP family page.
 
 ## Lingering for systemd user units
 

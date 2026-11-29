@@ -47,6 +47,11 @@ const (
 	// of each, then the usual rows. 16 so the two interior rows needed to
 	// render the state reason fit inside the box.
 	topNowRowsTraffic = 16
+	// topFamilySplitRows is the row count added to the Now panel for one IPv4 /
+	// IPv6 split group: four rows for current rates (ipv4 and ipv6 under
+	// billable and total), or four rows for live byte sums (under billed and
+	// moved).
+	topFamilySplitRows = 4
 	// topTwoGraphsMinRows is how tall the throughput area must be to stack a
 	// billable graph and a total-traffic graph; shorter shows billable only.
 	topTwoGraphsMinRows = 14
@@ -195,11 +200,32 @@ func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
 	resRows := m.resourceRows() + 2
 	nowRows := topNowRows
 	m.showPeaks = false
+	m.showFamilyRates = false
+	m.showFamilyBytes = false
 	if m.hasTraffic() {
 		nowRows = topNowRowsTraffic
-		// The peaks block takes three rows when the column has them to spare.
-		// The rows above it keep their place either way.
-		if m.peaks.watching() && cols[1].H >= nowRows+topPeakRows+resRows {
+		// Reserve whatever Extender height fits without the optional split rows
+		// so adding v4 / v6 rows never pushes Extender or Resources off screen.
+		baseExt := 0
+		if m.hasExtender() {
+			baseExt = min(m.extenderRows(), max(0, cols[1].H-nowRows-resRows))
+			if baseExt < topMinBoxRows {
+				baseExt = 0
+			}
+		}
+		_, _, _, _, haveFamilyRates := m.familyRates()
+		if haveFamilyRates && cols[1].H >= nowRows+topFamilySplitRows+resRows+baseExt {
+			m.showFamilyRates = true
+			nowRows += topFamilySplitRows
+		}
+		if m.liveFamilyBytes.ok && cols[1].H >= nowRows+topFamilySplitRows+resRows+baseExt {
+			m.showFamilyBytes = true
+			nowRows += topFamilySplitRows
+		}
+		// The peaks block takes three rows when the column has them to spare,
+		// after the Extender reservation. The rows above it keep their place
+		// either way.
+		if m.peaks.watching() && cols[1].H >= nowRows+topPeakRows+resRows+baseExt {
 			m.showPeaks = true
 			nowRows += topPeakRows
 		}
@@ -967,6 +993,51 @@ func (m *topModel) kvAt(b *tui.Buffer, col, y int, key, value string, valueStyle
 	b.Put(tui.TruncateMiddle(value, b.Width()-col, m.theme.ASCII), col, y, valueStyle)
 }
 
+// kvFamilyRow draws one indented IP family row ("  ipv4" or "  ipv6") with its
+// value right-aligned in a column of width valColW starting at topKeyColumn,
+// and an optional whole-number share right-aligned to the box's right edge.
+// The percent is omitted when it would not fit with at least one space after
+// the value, and the value is never truncated.
+func (m *topModel) kvFamilyRow(b *tui.Buffer, y int, key, value, pct string, valColW int, valueStyle tui.Style) {
+	b.Put(key, 0, y, m.theme.Dim)
+	avail := b.Width() - topKeyColumn
+	if avail <= 0 {
+		return
+	}
+	valW := tui.StringWidth(value)
+	effColW := min(valColW, avail)
+	valX := topKeyColumn + max(0, effColW-valW)
+	b.Put(value, valX, y, valueStyle)
+	if pct == "" {
+		return
+	}
+	pctW := tui.StringWidth(pct)
+	pctX := b.Width() - pctW
+	if pctX >= valX+valW+1 {
+		b.Put(pct, pctX, y, valueStyle)
+	}
+}
+
+// kvFamilySplit draws the ipv4 and ipv6 rows under a parent figure, aligning
+// both values to the right edge of the widest figure in the group and showing
+// each family's share of their sum using the same rounding as familyShare.
+func (m *topModel) kvFamilySplit(b *tui.Buffer, y int, parentText string, v4, v6 float64, format func(float64) string, v4Style, v6Style tui.Style) int {
+	v4Text, v6Text := format(v4), format(v6)
+	valColW := max(tui.StringWidth(parentText), max(tui.StringWidth(v4Text), tui.StringWidth(v6Text)))
+	v4Pct, v6Pct := "", ""
+	if p4, p6, idle := familyShare(v4, v6); !idle {
+		v4Pct = fmt.Sprintf("%d%%", p4)
+		v6Pct = fmt.Sprintf("%d%%", p6)
+		maxPctW := max(tui.StringWidth(v4Pct), tui.StringWidth(v6Pct))
+		if b.Width()-maxPctW < topKeyColumn+valColW+1 {
+			v4Pct, v6Pct = "", ""
+		}
+	}
+	m.kvFamilyRow(b, y, "  ipv4", v4Text, v4Pct, valColW, v4Style)
+	m.kvFamilyRow(b, y+1, "  ipv6", v6Text, v6Pct, valColW, v6Style)
+	return y + 2
+}
+
 func (m *topModel) drawNow(b *tui.Buffer) {
 	th := m.theme
 	s := m.snap
@@ -982,6 +1053,13 @@ func (m *topModel) drawNow(b *tui.Buffer) {
 		}
 		return th.OK
 	}
+	v4Base, v6Base := familyPalette(th)
+	familyStyle := func(v float64, base tui.Style) tui.Style {
+		if stale || v <= 0 {
+			return th.Dim
+		}
+		return base
+	}
 	y := 0
 	row := func(key, value string, style tui.Style) {
 		m.kv(b, y, key, value, style)
@@ -989,15 +1067,39 @@ func (m *topModel) drawNow(b *tui.Buffer) {
 	}
 	if tr := s.Traffic; tr != nil {
 		// Billable is what earns; total is everything moved. Session bytes count
-		// from provider start.
-		row("billable", tui.Rate(rates.billable), rateStyle(rates.billable))
+		// from provider start. Family rate rows read from the same live window
+		// as rates() when live v6 counters are available, falling back to the
+		// snapshot's Families NowBps before two live readings exist or on
+		// providers without live v6 fields.
+		bV4, bV6, tV4, tV6, haveFamilyRates := m.familyRates()
+		billableText := tui.Rate(rates.billable)
+		row("billable", billableText, rateStyle(rates.billable))
+		if m.showFamilyRates && haveFamilyRates {
+			y = m.kvFamilySplit(b, y, billableText, bV4, bV6, tui.Rate, familyStyle(bV4, v4Base), familyStyle(bV6, v6Base))
+		}
 		row(" 1m avg", tui.Rate(s.Rate.Avg1mBps), tui.Style{})
 		row(" 5m avg", tui.Rate(s.Rate.Avg5mBps), tui.Style{})
-		row("total", tui.Rate(rates.total), rateStyle(rates.total))
+		totalText := tui.Rate(rates.total)
+		row("total", totalText, rateStyle(rates.total))
+		if m.showFamilyRates && haveFamilyRates {
+			y = m.kvFamilySplit(b, y, totalText, tV4, tV6, tui.Rate, familyStyle(tV4, v4Base), familyStyle(tV6, v6Base))
+		}
 		row(" 1m avg", tui.Rate(tr.TotalAvg1mBps), tui.Style{})
 		row(" 5m avg", tui.Rate(tr.TotalAvg5mBps), tui.Style{})
-		row("billed", tui.Bytes(float64(tr.BillableBytes)), tui.Style{})
-		row("moved", tui.Bytes(float64(tr.TotalBytes)), tui.Style{})
+		billedText := tui.Bytes(float64(tr.BillableBytes))
+		row("billed", billedText, tui.Style{})
+		if m.showFamilyBytes && m.liveFamilyBytes.ok {
+			fb := m.liveFamilyBytes
+			y = m.kvFamilySplit(b, y, billedText, float64(fb.billableV4), float64(fb.billableV6), tui.Bytes,
+				familyStyle(float64(fb.billableV4), v4Base), familyStyle(float64(fb.billableV6), v6Base))
+		}
+		movedText := tui.Bytes(float64(tr.TotalBytes))
+		row("moved", movedText, tui.Style{})
+		if m.showFamilyBytes && m.liveFamilyBytes.ok {
+			fb := m.liveFamilyBytes
+			y = m.kvFamilySplit(b, y, movedText, float64(fb.totalV4), float64(fb.totalV6), tui.Bytes,
+				familyStyle(float64(fb.totalV4), v4Base), familyStyle(float64(fb.totalV6), v6Base))
+		}
 		if m.showPeaks {
 			m.drawPeaks(b, y)
 			y += topPeakRows
@@ -1309,6 +1411,7 @@ var helpLines = []string{
 	"]  [             next or previous page",
 	"1 - 9            go to a page",
 	"p                show or hide the page tabs",
+	"s                page 6: switch between one combined chart and one chart per family",
 	"+  -             change refresh interval, down to 100ms",
 	"w  W             graph time scale: 10s, 1m, 5m, 15m",
 	"r                show or hide the mirrored Remote transfer chart",
@@ -1321,7 +1424,7 @@ var helpLines = []string{
 	"a / i / v        alerts / resource gauges / carriers",
 	"L                enable lingering for the provider's user",
 	"g                list where goroutines are parked",
-	"billed, moved    billable and total bytes this session",
+	"billed, moved    billable and total bytes this session (v4 / v6: live proxy sums)",
 	"A                about: logo, version and build",
 	"?                show or hide this help",
 	"Grid state: up green, dropped yellow, connecting blue, dead red.",

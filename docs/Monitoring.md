@@ -4,6 +4,19 @@ Every provider can serve Prometheus metrics at `/metrics`. The `monitoring/` bun
 
 It takes two steps: turn metrics on at each provider, then start the bundle on any machine that can reach them.
 
+## IPv4 versus IPv6 metrics
+
+`urnet_traffic_v6_bytes_total{kind="billable"|"total",dir="rx"|"tx"}` counts the IPv6 share of the billable and total byte counters. IPv4 is the matching total minus the IPv6 figure: the provider counts IPv6 only, so an IPv4 packet costs the accounting path no extra work.
+
+The IPv6 counters start at zero on every provider start and are never persisted, so the persisted byte totals read as IPv4 until new IPv6 traffic arrives. They never decrease: a proxy that leaves keeps its IPv6 bytes in the counter.
+
+The base series they pair with are `urnet_proxy_billable_bytes_total` (billable) and `urnet_proxy_bytes_total` (total), summed over `proxy`. Their `direction="in"` matches `dir="rx"` and `direction="out"` matches `dir="tx"`. Those per-proxy series end when a proxy leaves, so their sum can drop below the IPv6 counter. Work out IPv4 from rates over one window. Take `rate()` of each proxy's series first and then sum, for example `sum(rate(urnet_proxy_bytes_total{direction="in"}[5m]))`, and subtract `rate(urnet_traffic_v6_bytes_total{kind="total",dir="rx"}[5m])`. Clamp the result at 0. Summing first and then taking the rate turns a departing proxy into a false spike, and raw totals can give a negative IPv4 figure.
+
+The family means different things for the two kinds:
+
+- **Billable** traffic is the users' packets. Its family is the IP version in each packet's header.
+- **Total** traffic is the provider's own sockets. Its family is the address family of the socket's far end. A TCP connection through a proxy counts the proxy's address family. An H3 connection through a proxy counts the family of the platform address it was opened for. A UDP flow counts the flow's IP version.
+
 ## Extender discovery metrics
 
 `urnet_extender_discovery_state` is a gauge with one series for each bounded state: `off`, `waiting`, `running`, `feed-only` and `failed`. The active state is 1. `urnet_extender_discovery_peers` counts mesh peers and `urnet_extender_discovery_feed_subscribers` counts feed subscribers. `urnet_gossip_dial_attempts_total` counts mesh dial attempts, and `urnet_gossip_dial_failures_total` counts dial failures. `urnet_extender_dns53_state` reports the state of DNS port 53. `urnet_extender_carrier_requests_total{carrier=...,outcome=...}` counts served and refused requests for `tcp-443`, `udp-443`, `udp-4053` and `udp-53`. `urnet_extender_carrier_refused_total{carrier=...,stage=...}` splits refused requests by carrier and refusal stage.
@@ -370,8 +383,8 @@ An extender host exports one series per carrier (`tcp-443`, `udp-443`, `udp-4053
 |---|---|---|---|
 | `urnet_extender_carrier_requests_total` | counter | `carrier`, `outcome` | Requests by carrier, `outcome` is `served` or `refused`, cumulative since the provider started |
 | `urnet_extender_carrier_refused_total` | counter | `carrier`, `stage` | Refusals by carrier and the stage that refused them |
-| `urnet_extender_carrier_bytes_total` | counter | `carrier`, `direction` | Bytes this extender relayed by carrier. `direction="ingress"` is from clients and `egress` is to clients. These are relayed bytes, not earnings: the network credits contracts |
-| `urnet_extender_carrier_connections` | gauge | `carrier` | Connections this extender is relaying now |
+| `urnet_extender_carrier_bytes_total` | counter | `carrier`, `direction`, `family` | Bytes this extender relayed by carrier, direction and family (`v4`, `v6`). `direction="ingress"` is from clients and `egress` is to clients. These are relayed bytes, not earnings: the network credits contracts |
+| `urnet_extender_carrier_connections` | gauge | `carrier`, `family` | Connections this extender is relaying now by carrier and family (`v4`, `v6`) |
 | `urnet_extender_dns53_state` | gauge | `state` | DNS port 53 state: bound, disabled, address_in_use, permission_denied, unknown, not_requested, pending |
 | `urnet_gossip_dial_attempts_total` | counter | `mesh` | Extender gossip peering dial attempts |
 | `urnet_gossip_dial_failures_total` | counter | `class` | Failed outgoing gossip peering calls by error class (`timeout`, `refused`, `canceled`, `backoff`, `no_addrs`, `gated`, `other`) |
