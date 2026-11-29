@@ -232,7 +232,7 @@ The table repeats the window per kind, with the payload as a rate over the span,
 Page 6 splits billable traffic by IP version. It uses the same mirrored layout as the direction pages, with two curves in each half:
 
 - IPv4 is drawn in the green the other pages use.
-- IPv6 is drawn in the URnetwork blue. The colorblind theme uses its accent, and a theme without colour tells the two apart by the `#` and `+` glyphs.
+- IPv6 is drawn in the URnetwork blue. The colorblind theme uses its accent, and a theme without colour tells the two apart by the `#` and `+` glyphs. A `*` marks a cell where the IPv4 and IPv6 curves overlap.
 
 Each half carries two series, so the legend, the corner averages and the peak label all name both figures, in the same order as the legend. The bold line under the box title is the window share, for example `IPv4 78%  IPv6 22%`. The two percentages are whole numbers and always add to 100, IPv6 taking the remainder. A window with no traffic reads `IPv4 0%  IPv6 0%  idle`.
 
