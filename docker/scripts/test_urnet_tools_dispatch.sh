@@ -165,12 +165,20 @@ t "leading idle-update options reach the operation" bash -c 'eq "$(run --thresho
 <5120>
 <--window>
 <300>"'
-t "trailing arguments come before a moved flag" bash -c 'eq "$(run --tag v2 update --tag v1)" "wrapper
+t "moved leading --tag keeps trailing --tag last" bash -c 'eq "$(run --tag v2 update --tag v1)" "wrapper
 <update>
 <--tag>
-<v1>
+<v2>
 <--tag>
-<v2>"'
+<v1>"'
+t "moved leading idle-update flags keep trailing flags last" bash -c 'eq "$(run --threshold 10 --window 20 idle-update --window 60)" "wrapper
+<idle-update>
+<--threshold>
+<10>
+<--window>
+<20>
+<--window>
+<60>"'
 
 # A flag the target command does not parse is refused in one line, never
 # dropped silently.
@@ -179,6 +187,10 @@ t "--bogus before update is refused" bash -c 'refuses "--bogus is not an option 
 t "--unit before proxy summary is refused" bash -c 'refuses "--unit selects a provider on the host" --unit x proxy summary'
 t "--unit=value before proxy summary is refused" bash -c 'refuses "--unit selects a provider on the host" --unit=x proxy summary'
 t "--user before status is refused" bash -c 'refuses "--user selects a provider on the host" --user urnet status'
+t "--unit after session load is refused" bash -c 'refuses "--unit selects a provider on the host" session load f --unit x'
+t "--unit=value after session load is refused" bash -c 'refuses "--unit selects a provider on the host" session load f --unit=x'
+t "--user after status is refused" bash -c 'refuses "--user selects a provider on the host" status --user urnet'
+t "--state-dir after update is refused" bash -c 'refuses "--state-dir selects a provider on the host" update --tag v1 --state-dir /tmp'
 t "--tag before proxy summary is refused" bash -c 'refuses "--tag is not an option of '"'"'proxy summary'"'"'" --tag v1 proxy summary'
 t "--no-logo before idle-update is refused" bash -c 'refuses "--no-logo is not an option of '"'"'idle-update'"'"'" --no-logo idle-update'
 t "--force before session status is refused" bash -c 'refuses "--force is not an option of '"'"'session status'"'"'" --force session status'

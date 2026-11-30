@@ -192,18 +192,50 @@ if [ "$has_leading" -eq 1 ]; then
                 ;;
         esac
     done
-    if [ -n "$carry_tag" ]; then
-        set -- "$@" --tag "$carry_tag"
+    op="$1"
+    shift
+    if [ -n "$carry_window" ]; then
+        set -- --window "$carry_window" "$@"
     fi
+    if [ -n "$carry_threshold" ]; then
+        set -- --threshold "$carry_threshold" "$@"
+    fi
+    if [ -n "$carry_tag" ]; then
+        set -- --tag "$carry_tag" "$@"
+    fi
+    set -- "$op" "$@"
     if [ "$carry_force" -eq 1 ]; then
         set -- "$@" --force
     fi
-    if [ -n "$carry_threshold" ]; then
-        set -- "$@" --threshold "$carry_threshold"
-    fi
-    if [ -n "$carry_window" ]; then
-        set -- "$@" --window "$carry_window"
-    fi
 fi
+
+# Host provider selectors have no meaning inside the single-provider container,
+# whether placed before or after the wrapper command.
+skip_next=0
+for arg in "$@"; do
+    if [ "$skip_next" -eq 1 ]; then
+        skip_next=0
+        continue
+    fi
+    case "$arg" in
+        --)
+            break
+            ;;
+        -?*)
+            name="$arg"
+            case "$arg" in
+                *=*) name="${arg%%=*}" ;;
+                *)
+                    if takes_value "$arg" && ! host_selector "$arg"; then
+                        skip_next=1
+                    fi
+                    ;;
+            esac
+            if host_selector "$name"; then
+                refuse "$name selects a provider on the host and has no meaning in the container; run 'urnet-tools $label' without it"
+            fi
+            ;;
+    esac
+done
 
 go_wrapper "$@"
