@@ -244,3 +244,38 @@ func TestCmdProxyAuditRelease_ConfirmsToUser(t *testing.T) {
 		t.Fatalf("expected affirmative confirmation for release all, got %q", allOut)
 	}
 }
+
+func TestRunLeadingTargetFlagBeforeProxySubcommand(t *testing.T) {
+	stateDir := shortSocketDir(t)
+	sockPath := filepath.Join(stateDir, "provider.sock")
+	startAuditSocket(t, sockPath, func(req controlRequest) string {
+		if req.Cmd == "audit" && req.Action == "status" {
+			return `{"ok":true,"value":"{\"enabled\":false,\"mode\":\"shadow\"}"}`
+		}
+		return `{"ok":false,"error":"unexpected"}`
+	})
+
+	origP, origS := discoverProcessesFn, discoverStoppedFn
+	discoverProcessesFn = func() []Provider {
+		return []Provider{{User: "test-user", StateDir: stateDir, Unit: "c", Running: true}}
+	}
+	discoverStoppedFn = func([]Provider) []Provider { return nil }
+	defer func() { discoverProcessesFn, discoverStoppedFn = origP, origS }()
+
+	auditOut := captureStdout(t, func() {
+		if err := Run([]string{"--unit", "c", "proxy", "audit", "status"}); err != nil {
+			t.Errorf("Run(--unit c proxy audit status): %v", err)
+		}
+	})
+	if !strings.Contains(auditOut, "proxy audit:") {
+		t.Fatalf("expected audit status output, got %q", auditOut)
+	}
+
+	// Leading selector before proxy paste must also reach paste (not fail with
+	// unknown proxy subcommand "--unit"). Dry-run with a missing file proves
+	// paste's own argument parser ran.
+	err := Run([]string{"--unit", "c", "proxy", "paste", "--file=" + filepath.Join(stateDir, "missing.txt")})
+	if err == nil || strings.Contains(err.Error(), "unknown proxy subcommand") {
+		t.Fatalf("Run(--unit c proxy paste) = %v, want paste file error (not unknown proxy subcommand)", err)
+	}
+}
