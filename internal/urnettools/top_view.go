@@ -1459,7 +1459,7 @@ var helpLines = []string{
 	"A bright dot fades after recent traffic. proxy.afterglow_seconds sets the time.",
 	"One dot is one proxy. A cell has upper and lower dots.",
 	"Groups show the worst state. Hover or click for addresses.",
-	"Mono uses blocks. Colorblind uses blocks and the worst state style.",
+	"Mono/colorblind: health uses blocks (worst style); IPv6 uses 6 v ! . ? x symbols.",
 	"Colorblind uses bold and dim. Hover for each state.",
 	"Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols.",
 	"The page tabs need a 20 row terminal. Smaller screens keep the compact view.",
