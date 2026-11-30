@@ -25,7 +25,7 @@ Both are cross-compiled from one Go source — the shell↔PowerShell drift is g
 |---|---|
 | `providers` (`list`, `ps`) | List providers: your own OS user's by default, or all providers on the box with `--all` (JWT identities, systemd units, state dirs). |
 | `status [--live] [--brief] [--json] [--json-summary] [--summary] [--plain]` | One-screen health summary: version, time-boxed cached update check, proxy counts, UDP relay coverage, IPv6 proxy coverage, extender state, unit health, and resource utilization. `--live` (or `-l`, with `--interval`) refreshes in place until Ctrl-C. `--brief` prints warnings and failures with exit codes 0 for healthy, 1 for warning, 2 for broken and 3 for unreachable. A healthy result prints nothing. `--json` prints the raw snapshot. `--json-summary` prints the summary as a stable schema document (`urnet-tools-status/1`). `--detail` restores the classic full view (`systemctl status` on Linux, styled panel on Windows/macOS, followed by the live and extender blocks). `--plain` uses plain text without ANSI escapes. |
-| `diag` | Capture a running provider's profiles and summary. See [Diagnostics](/full-bars/urnetwork-3.23-fix/wiki/Diagnostics). |
+| `diag` | Capture a running provider's profiles and summary. See [Diagnostics](/full-bars/meso-miner/wiki/Diagnostics). |
 | `start` | Start the provider's systemd unit. Target a specific provider with target flags. |
 | `stop` | Stop the provider's systemd unit. Target a specific provider with target flags. |
 | `restart` | Restart the provider's systemd unit. Confirm-gated (`-f`/`--force` skips prompt). |
@@ -139,7 +139,26 @@ Rows: billable KiB/s, proxies up (mean), clients (mean), RSS (mean and max), hos
 
 The Proxies panel shows a heatmap when the window has room. The count for the direct connection is separate from the proxy counts. Hover or click a cell to see its addresses, states and UDP check results (`ok`, `no UDP`, `mismatch`, `unknown` or `unchecked`). The direct connection appears as `direct (this host)`. The address contains only the proxy host and port. The popup shows traffic since the previous sample, normally about one second, and lifetime billable and total traffic in each direction. Lifetime values resume from the saved per-proxy counters. A question mark means the value is unavailable. The counters cover accepted TCP and UDP traffic over IPv4 and IPv6, including the direct connection. Proxied UDP to IPv6 destinations is relayed only through proxies whose IPv6 check measured TCP and UDP with matching exit addresses. Other proxies refuse it at once.
 
-Color shows state: up is green, dropped is orange, connecting is violet, dead is bold red and parked is dim. Brighter green, toward aqua, means higher throughput. No throughput shade is orange, violet or red. A bright dot that fades shows recent traffic. The `m` menu item `Dot fade time` (key `proxy.afterglow_seconds`, 1 to 60 seconds) sets how long a dot takes to fade out after its proxy's traffic drops, and the menu says so under the item. At 10 s a dot that carried traffic dims over ten seconds. A proxy that carries steady traffic stays lit at any setting, so the setting only changes dots with bursty traffic. Each dot represents one proxy. Dense cells stack upper and lower dots. When proxies outnumber dot positions, each dot shows the worst state of its group and the popup lists the worst entries first. The mono theme uses block shapes without color. The colorblind theme shows the worst state style for a dense cell. The ASCII theme uses symbols for state and activity. Press `?` for the key.
+Color uses a lit-on-dark palette across the default, neon and other color themes so live proxies stand out against dark slate dead cells by both lightness and hue. In the health layer (default):
+
+- up with UDP ok: `#87FB67` (xterm 256 `119`, ANSI 16 `10`), brightening slightly with throughput
+- up unchecked or unknown UDP: `#4C9A3A` (xterm 256 `71`, ANSI 16 `2`), brightening with throughput
+- up with no UDP (`no_relay` or `mismatch`): `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
+- connecting: `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
+- dropped (degraded): `#007ACC` (xterm 256 `32`, ANSI 16 `6`)
+- parked: `#4B5563` (xterm 256 `240`, ANSI 16 `7` dim)
+- dead: `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
+
+Press `h` to toggle the Proxies heatmap between the health layer and the IPv6 layer. A second press returns to the health layer. The choice lasts for the session only and is not saved in `top.conf`. In the IPv6 layer, the legend under the grid switches to IPv6 `yes`, `no`, `unknown` and `not probed` counts with the IPv6 UDP split in matching colors. The `m` heatmap style menu keeps working in every style. Hit testing and the per-proxy popup keep working in the `Glow` style; `Blocks`, `Timeline`, `Aurora`, `Sonar` and `Locality` do not support hit testing or the popup:
+
+- IPv6 yes, UDP ok: `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
+- IPv6 yes, UDP unchecked or unknown: `#2F6F9F` (xterm 256 `25`, ANSI 16 `4`)
+- IPv6 yes, no UDP (`no` or `mismatch`): `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
+- IPv6 no: `#5B6674` (xterm 256 `242`, ANSI 16 `7`)
+- unknown or not probed: `#16324D` (xterm 256 `17`, ANSI 16 `6`)
+- dead: `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
+
+A bright dot that fades shows recent traffic. The `m` menu item `Dot fade time` (key `proxy.afterglow_seconds`, 1 to 60 seconds) sets how long a dot takes to fade out after its proxy's traffic drops, and the menu says so under the item. At 10 s a dot that carried traffic dims over ten seconds. A proxy that carries steady traffic stays lit at any setting, so the setting only changes dots with bursty traffic. Each dot represents one proxy. Dense cells stack upper and lower dots column-major, filling each column from top to bottom before moving to the next column. When proxies outnumber dot positions, each dot shows the worst state of its group in the health layer (or the highest IPv6 capability in the IPv6 layer) and the popup lists the worst entries first. The mono theme uses block shapes without color. The colorblind theme shows the worst state style for a dense cell. The ASCII theme uses symbols for state and activity (`. : + * o - x` in the health layer; `6 v ! . ? x` in the IPv6 layer). Press `?` for the key.
 
 The `m` menu includes a 'Heatmap style' row to cycle through six styles:
 
