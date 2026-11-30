@@ -4,7 +4,7 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Fork Based On**: urnetwork/connect v3.23  
 **Repository**: github.com/full-bars/meso-miner  
-**Latest published release**: v2026.11.15-1099303040-meso (see [release notes](releases/v2026.11.15-1099303040-meso.md))
+**Latest published release**: v2026.11.20-1103478850-meso (see [release notes](releases/v2026.11.20-1103478850-meso.md))
 
 
 ## Platform front Retry-After, control DNS bootstrap, TLS epoch binding and DNS timer
@@ -4261,7 +4261,92 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 ---
 
-## 208. Proxies Heatmap Palette A and IPv6 Layer on Key h
+## 208. Mainnet Fleet Storage Preparation, Epoch 8 Late Binding and Authority Refusals
+
+**Purpose**: Let operators prepare the owner-local durable-volume declaration required by mainnet `provider fleet` writes directly with the provider binary, report the effective epoch for bindings in the epoch 8 late-binding window, and give clear guidance when a mainnet runtime authority document is rejected.
+
+**Files Added**: `provider/fleet_storage_unix.go`, `provider/fleet_storage_other.go`, `provider/fleet_native_preparation_unix.go`, `provider/storage_preparation_unix.go`, `provider/fleet_late_binding_epoch8.go`, `provider/fleet_late_binding_status.go`, `durablevolume/preparation_check_test.go`.
+
+**Files Modified**: `provider/main.go`, `provider/fleet.go`, `provider/fleet_support.go`, `provider/fleet_mainnet_runtime.go`, `provider/fleet_recovery_evm.go`, `durablevolume/preparation.go`, `durablevolume/preparation_other.go`, `durablevolume/preparation_plan_linux.go`.
+
+**Changes**:
+- `provider fleet storage request`, `plan` and `apply` prepare `fleet-mainnet-recovery/`, `fleet-native/` and `fleet-custody/durable-volumes.json` (schema `urnetwork-owner-local-volumes-v2`) offline on Linux (`ext4`, `xfs` or `btrfs`). APFS is unsupported. `request` takes operator assertions, evidence and `--mount_path`. `plan` and `apply` take the exact file path and `sha256:` digest from the preceding step. Each step writes one JSON object to stdout. `request` and `plan` write the next command hint to stderr, and `apply` writes the flags for later fleet writes.
+- Preflight validation checks both member plans, custody paths, former-writer fences (capped at 64 KiB), empty destination roots and admission floors (128 MiB available bytes and 16,384 available inodes) before enrolling either journal. `durablevolume` exposes a read-only owner-local plan check used before apply.
+- `provider fleet bind` and `provider fleet status` report which settlement epoch a binding counts from, including the one-time SN25 mainnet epoch 8 late-binding window (chain 964, blocks 9,600,028 through 9,615,060 for bindings signed with `valid_from_epoch` 9, conditional on no other binding being in force for epoch 8). `status` prints `counts_from_epoch` (with a conditional fallback if the `FleetBound` event cannot be read), and `bind` prints a separate `fleet binding` line after finality.
+- Mainnet runtime authority refusals in `provider/fleet_mainnet_runtime.go` name the specific input to fix and where published authority documents are listed, with the underlying error indented beneath.
+
+**Impact**: Operators on Linux can prepare mainnet fleet storage offline without external tooling, inspect conditional epoch 8 late-binding status, and diagnose authority document mismatches quickly.
+
+**How to Identify in New Upstream**: Search for `fleetStorage`, `fleetEpoch8LateBindingFirstBlock` and `fleetRuntimeAuthorityError`.
+
+**Status**: ✅ Shipped, pending next tagged release.
+
+---
+
+## 209. Post-Quantum Encryption Declaration in Provides
+
+**Purpose**: Let providers declare on the wire whether they serve per-peer post-quantum TLS 1.3 sessions, so the platform records the capability directly instead of inferring it.
+
+**Files Added**: `transfer_contract_manager_post_quantum_test.go`, `transfer_encrypt_post_quantum_test.go`, `transfer_encrypt_pq_certificate_callback_test.go`.
+
+**Files Modified**: `protocol/transfer.proto`, `protocol/transfer.pb.go`, `transfer_contract_manager.go`, `transfer_encrypt.go`.
+
+**Changes**:
+- `protocol/transfer.proto` adds `bool post_quantum_encryption = 2` to `Provide`. Older readers ignore the field, and a provide without it reads as false.
+- `EncryptionSessionManager.ServesPostQuantumEncryption()` reports true only when encryption is enabled, the identity-signed certificate is configured, the TLS version interval allows TLS 1.3, and the receiver offers `X25519MLKEM768`.
+- When the receiver uses the default `crypto/tls` curve list, a loopback handshake probes the active `GODEBUG` setting (such as `tlsmlkem=0`) before claiming support, retrying incomplete probes after 30 seconds. Configurations with TLS certificate callbacks or multiple static certificates withhold the claim.
+- `transfer_contract_manager.go` sets `PostQuantumEncryption` on every provide message sent to the platform.
+
+**Impact**: Clients that require post-quantum sessions can match capable providers reliably.
+
+**How to Identify in New Upstream**: Search for `ServesPostQuantumEncryption` and `post_quantum_encryption`.
+
+**Status**: ✅ Shipped, pending next tagged release.
+
+---
+
+## 210. Dead-Client Sweeper and Destination Yield Hardening
+
+**Purpose**: Prevent false silent-client releases, unbounded yield-table growth and sweeper crashes under heavy transfer load.
+
+**Files Added**: `ip_dead_client_sweeper_test.go`, `transfer_dest_yield_retention_test.go`, `transfer_send_buffer_held_bytes_test.go`.
+
+**Files Modified**: `ip_dead_client.go`, `transfer.go`, `transfer_dest_yield.go`.
+
+**Changes**:
+- `ip_dead_client.go` recovers from panics inside each sweep tick so a single failed sweep cannot stop future releases.
+- Acknowledgement admission and silent-client release coordinate under the destination lock with an epoch check, preventing a sweep from cancelling a sequence that just received an ack.
+- No-ack carrier writes increment write counters without starting a silence timer. Fleet health counts distinct destination IDs across send buffers. Yield records retain destinations based on the newer of last send or last ack, and idle records are pruned at most once a minute per buffer even without a registered provider.
+- Held resend-queue bytes are read directly from the queue total instead of decoding every queued transfer frame under the queue lock.
+
+**Impact**: Active clients are not dropped during ack races, memory stays bounded when no provider is registered, and sweeps cost less CPU under backlog.
+
+**How to Identify in New Upstream**: Search for `ip_dead_client.go` and `transfer_dest_yield.go`.
+
+**Status**: ✅ Shipped, pending next tagged release.
+
+---
+
+## 211. Traffic Family Split, Extender Family Counters and Page 6 IPv4/IPv6 View
+
+**Purpose**: Expose IPv4 versus IPv6 traffic splits, per-family extender relay totals, and the page 6 IPv4/IPv6 view (with `s` split view and page 1 `ipv4`/`ipv6` and `live v4`/`live v6` rows) across snapshots, live traffic replies, Prometheus metrics and `urnet-tools`.
+
+**Files Added**: `ip_family_traffic_test.go`, `proxy_family_test.go`, `internal/urnettools/top_page_family.go`.
+
+**Files Modified**: `proxy_health.go`, `extender/extender.go`, `extender/extender_datagram.go`, `provider/extender_role.go`, `provider/extender_status.go`, `provider/node_snapshot.go`, `provider/metrics_provider.go`, `provider/control_socket.go`, `internal/urnettools/snapshot.go`, `internal/urnettools/extender_status.go`, `internal/urnettools/top_extender.go`, `internal/urnettools/top_pages.go`, `internal/urnettools/top_view.go`.
+
+**Changes**:
+- Proxy and provider accounting tracks IPv6 bytes beside total and billable counters (`urnet_traffic_v6_bytes_total{kind,dir}`), deriving IPv4 as the difference.
+- Extender carrier stats split bytes and connections by IP family (`v4`, `v6`), adding the `family` label to `urnet_extender_carrier_bytes_total` and `urnet_extender_carrier_connections`.
+- `urnet-tools top` adds page 6 (IPv4 / IPv6) with an `s` split view, adds `ipv4`/`ipv6` and `live v4`/`live v6` rows with right-aligned shares to the page 1 Now panel, and keeps every extender carrier total visible when the Extender box is short.
+
+**Impact**: Operators can monitor IPv6 traffic share and per-family extender load directly in Prometheus, `urnet-tools status` and `urnet-tools top`.
+
+**How to Identify in New Upstream**: Search for `urnet_traffic_v6_bytes_total` and `top_page_family.go`.
+
+**Status**: ✅ Shipped, pending next tagged release.
+
+## 212. Proxies Heatmap Palette A and IPv6 Layer on Key h
 
 **Purpose**: Make live proxies stand out from dead proxies by lightness as well as hue across all heatmap styles, and add a session-only IPv6 capability layer with IPv6 UDP status on key `h`.
 

@@ -1435,10 +1435,8 @@ func (m *topModel) drawCompact(b *tui.Buffer) {
 
 // helpLines is the key reference the ? overlay shows.
 var helpLines = []string{
-	"q, Esc, Ctrl-C   quit",
-	"Tab, Shift-Tab   next or previous provider",
-	"]  [             next or previous page",
-	"1 - 9            go to a page",
+	"q, Esc, Ctrl-C   quit                    Tab, Shift-Tab   next or previous provider",
+	"]  [             next or previous page   1 - 9            go to a page",
 	"h                toggle Proxies heatmap between health and IPv6",
 	"p                show or hide the page tabs",
 	"s                page 6: switch between one combined chart and one chart per family",
@@ -1450,13 +1448,11 @@ var helpLines = []string{
 	"K                mouse mode, or keyboard mode to select text",
 	"c                copy the screen to the clipboard",
 	"t                cycle graph history: 10m, 1h, 24h",
-	"o                show all providers",
+	"o                show all providers      g  list where goroutines are parked",
 	"a / i / v        alerts / resource gauges / carriers",
 	"L                enable lingering for the provider's user",
-	"g                list where goroutines are parked",
 	"billed, moved    billable and total bytes this session (live v4 / v6: proxy sums)",
-	"A                about: logo, version and build",
-	"?                show or hide this help",
+	"A                about: logo, version and build    ?  show or hide this help",
 	"Grid state: up green (UDP ok bright, unch mid, no UDP lime), dead slate.",
 	"Connecting/dropped blue, parked dim. Green brightness is throughput.",
 	"IPv6 layer (h): yes+UDP blue, unch mid blue, no UDP lime, no gray, unk navy.",
@@ -1465,8 +1461,7 @@ var helpLines = []string{
 	"Groups show the worst state. Hover or click for addresses.",
 	"Mono uses blocks. Colorblind uses blocks and the worst state style.",
 	"Colorblind uses bold and dim. Hover for each state.",
-	"ASCII uses symbols for state and activity.",
-	"Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline.",
+	"Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols.",
 	"The page tabs need a 20 row terminal. Smaller screens keep the compact view.",
 }
 
