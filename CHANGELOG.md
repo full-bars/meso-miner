@@ -2,10 +2,18 @@
 
 ### Fixed
 
-- Gossip peering skips extender addresses in dial backoff and reports backoff, unavailable addresses and gate denials separately.
+- **Extender carrier totals in a short `urnet-tools top` box.** Per-family IPv4 and IPv6 rows under each carrier are now optional when the Extender box is short, so every carrier total stays visible.
+- **Dead-client sweeper and destination yield accounting.** A panic during a dead-client sweep is contained within that tick so the sweeper keeps running. Silent release is serialized with acknowledgement admission so a client that just answered is not cancelled. No-ack carrier writes are counted without starting a silence window. Fleet health counts distinct destination IDs across send buffers. Yield records are retained by the newer of last send or last ack, and idle yield records are pruned even when no provider is registered. Held resend-queue bytes are read directly from the queue total without decoding queued frames.
+- Gossip peering skips extender addresses in dial backoff and reports backoff, unavailable addresses and gate denials separately. The gossip node logs its peer ID, network, role and listen/operator address counts at startup.
+- **The page 1 graphs in `urnet-tools top` fill their plot at every scale.** The Billable and Total graphs placed the window's readings on a column axis and then passed the newest reading time as the sample anchor. That anchor is a nanosecond time, and as a float64 sample index it lost its precision, so every reading fell into one bucket and the graph drew one column at its right edge. The spread series now reaches the drawer with no anchor.
+- **Systemd lingering.** The installer tries to enable lingering for the service user and reports its final state. Status, update and restart warn when it is off. Auto-start refuses to enable the user unit when it is off.
 
 ### Added
-- **IPv4 / IPv6 split in the Now panel of `urnet-tools top`.** Page 1 adds `ipv4` and `ipv6` rows with right-aligned shares under `billable`, `total`, `billed` and `moved` when the provider reports IP family counters and the terminal has rows to spare. Rate rows read the snapshot family block and byte rows derive both halves from the same live proxy counter reply. On shorter screens the split rows drop before Resources and Extender.
+
+- **Mainnet fleet storage preparation (`provider fleet storage`).** `provider fleet storage request`, `plan` and `apply` prepare `fleet-mainnet-recovery/`, `fleet-native/` and `fleet-custody/durable-volumes.json` (schema `urnetwork-owner-local-volumes-v2`) offline on Linux (`ext4`, `xfs` or `btrfs`). `request` starts from operator assertions, evidence and `--mount_path`. `plan` and `apply` consume the exact file path and `sha256:` digest from the previous step. Each step prints one JSON document to stdout. `request` and `plan` print the next command hint to stderr, and `apply` prints the flags for later fleet writes. Preflight checks both member plans, custody paths, former-writer fences (up to 64 KiB), empty planned target directories, absent member destinations (`identity`, `root.lease`, `durable-volumes.json`) and the admission floors (128 MiB and 16,384 inodes) before enrolling either journal. See `docs/Fleet-Storage.md`.
+- **Epoch 8 late-binding reporting in `provider fleet bind` and `provider fleet status`.** Both commands report which settlement epoch a mainnet binding counts from, including the one-time epoch 8 late-binding window (blocks 9,600,028 through 9,615,060 on chain 964 for bindings signed to start at epoch 9, when the client has no other binding in force for epoch 8).
+- **Post-quantum encryption declaration in provides.** `protocol.Provide` adds `post_quantum_encryption` (field 2), and every provide message sent by the contract manager reports whether the provider can serve per-peer post-quantum TLS 1.3 sessions (`X25519MLKEM768`). The claim is withheld when TLS 1.3 is disabled, when `GODEBUG` removes hybrid ML-KEM from the default curve list, or when TLS certificate callbacks or multiple static certificates are configured.
+- **IPv4 / IPv6 split in the Now panel of `urnet-tools top`.** Page 1 adds `ipv4` and `ipv6` rows under `billable` and `total`, and `live v4` and `live v6` rows under `billed` and `moved`, each with right-aligned shares when the provider reports IP family counters and the terminal has rows to spare. Rate rows read the snapshot family block and byte rows derive both halves from the same live proxy counter reply. On shorter screens the split rows drop before Resources and Extender.
 
 - **A URnetwork Neon color theme for `urnet-tools top`.** The `m` menu `Theme` row and `--theme neon` select it, and the choice is saved as `theme` in `top.conf`. It uses the brand palette: green `#87FB67` for traffic, pale lime `#EFF7BB` for warnings, coral `#FF6F7A` for errors and packets, and blue `#007ACC` and `#0099FF` for IPv6 and H1+. Each role carries an xterm 256 entry and a base 16 color of its own, so the accents keep their hue on a terminal without truecolor. The default theme and every saved golden are unchanged.
 
@@ -48,16 +56,11 @@
 
 ### Changed
 
+- **Actionable runtime authority refusals in `provider fleet`.** When a mainnet fleet command refuses a missing, unreadable, malformed or mismatched reviewed runtime authority document, the error names the exact input to fix and where published documents are listed (`mainnet/fleet-runtime-authority`), with the underlying cause indented below.
 - **The graphs in `urnet-tools top` show four fixed time scales.** They draw 10s, 1m, 5m or 15m and every scale fills the plot from edge to edge. `w` steps to the next scale and `W` to the previous one, the footer names the scale, and the choice is saved as `graph.window` in `top.conf`. The earlier behavior, where the title showed however much history fitted the width, is gone.
 
 - **The provider waits as long as the platform front asks.** A 429 answer with a `Retry-After` header holds the next dial for that long, up to 60 seconds. It ends the dial negotiation, so no other route of the same dial is tried before the wait is over. When an address holds its cap of QUIC connections, the front closes the next one with a specific error. The provider then waits a minimum time plus a random share, so the refused connections come back apart. The wait covers the h1+, WebSocket and QUIC dial paths. A 429 without the header behaves as before.
 - **Control name lookups keep time for plain DNS.** For the control domains that the internal DoH resolver protects, the encrypted resolvers get the caller's deadline minus a reserve of 2 seconds. The remaining time goes to a plain DNS fallback. Fallback answers are cached for at most 60 seconds and are never served stale after that. A miss from the fallback is not cached. The fallback asks for the fully qualified name and uses the ASCII form of an international name. The settings are `BootstrapPlainDnsDomains`, `BootstrapPlainDnsReserve` and `BootstrapPlainDnsExpiration`.
-
-### Fixed
-
-- **The page 1 graphs in `urnet-tools top` fill their plot at every scale.** The Billable and Total graphs placed the window's readings on a column axis and then passed the newest reading time as the sample anchor. That anchor is a nanosecond time, and as a float64 sample index it lost its precision, so every reading fell into one bucket and the graph drew one column at its right edge. The spread series now reaches the drawer with no anchor.
-
-- **Systemd lingering.** The installer tries to enable lingering for the service user and reports its final state. Status, update and restart warn when it is off. Auto-start refuses to enable the user unit when it is off.
 
 ### Security
 
