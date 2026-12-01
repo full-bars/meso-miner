@@ -7,13 +7,18 @@ import (
 	"testing"
 )
 
-// Dir returns a temporary directory whose Unix path does not depend on TMPDIR.
+// Dir returns a short temporary directory for a Unix socket. An AF_UNIX path
+// is limited to about 108 bytes on every platform, Windows included, so the
+// directory must not carry the test's name the way t.TempDir() does. On Unix
+// the base is /tmp, so the path does not depend on TMPDIR. On Windows it is the
+// system temp folder, which is short on the CI runners.
 func Dir(t testing.TB) string {
 	t.Helper()
+	base := "/tmp"
 	if runtime.GOOS == "windows" {
-		return t.TempDir()
+		base = ""
 	}
-	dir, err := os.MkdirTemp("/tmp", "ut")
+	dir, err := os.MkdirTemp(base, "ut")
 	if err != nil {
 		t.Fatal(err)
 	}
