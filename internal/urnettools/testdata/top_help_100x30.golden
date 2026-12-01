@@ -2,7 +2,7 @@
  [1 Ov│ q, Esc, Ctrl-C   quit                    Tab, Shift-Tab   next or previous provider  │
 ╭ Bill│ ]  [             next or previous page   1 - 9            go to a page               │─────╮
 │40 Mi│ h                toggle Proxies heatmap between health and IPv6                      │     │
-│     │ p                show or hide the page tabs                                          │     │
+│     │ p                show or hide page tabs   t  cycle graph history: 10m, 1h, 24h       │     │
 │     │ s                page 6: switch between one combined chart and one chart per family  │     │
 │20 Mi│ +  -             change refresh interval, down to 100ms                              │     │
 │     │ w  W             graph time scale: 10s, 1m, 5m, 15m                                  │     │
@@ -12,19 +12,19 @@
 ╭ Tota│ K                mouse mode, or keyboard mode to select text                         │     │
 │60 Mi│ c                copy the screen to the clipboard                                    │cl   │
 │     │ S                start a UDP and IPv6 capability scan on the selected provider       │ 0.21│
-│     │ t                cycle graph history: 10m, 1h, 24h                                   │     │
-│30 Mi│ o                show all providers      g  list where goroutines are parked         │     │
-│     │ a / i / v        alerts / resource gauges / carriers                                 │     │
-│     │ L                enable lingering for the provider's user                            │─────╯
-│   0 │ billed, moved    billable and total bytes this session (live v4 / v6: proxy sums)    │─────╮
-╰─────│ A                about: logo, version and build    ?  show or hide this help         │0 GiB│
-╭ Prox│ Grid state: up green (UDP ok bright, unch mid, no UDP lime), dead slate.             │65536│
-│up   │ Connecting/dropped blue, parked dim. Green brightness is throughput.                 │     │
-│dropp│ IPv6 layer (h): yes+UDP blue, unch mid blue, no UDP lime, no gray, unk navy.         │     │
-│conne│ A bright dot fades after recent traffic. proxy.afterglow_seconds sets the time.      │─────╯
-│dead │ One dot is one proxy. A cell has upper and lower dots.                               │
-╰─────│ Groups show the worst state. Hover or click for addresses.                           │
-╭ Even│ Mono/colorblind: health uses blocks (worst style); IPv6 uses 6 v ! . ? x symbols.    │
-│3d ag│ Colorblind uses bold and dim. Hover for each state.                                  │
-╰─────│ Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols. │
+│     │ o                show all providers      g  list where goroutines are parked         │     │
+│30 Mi│ a / i / v        alerts / resource gauges / carriers                                 │     │
+│     │ L                enable lingering for the provider's user                            │     │
+│     │ billed, moved    billable and total bytes this session (live v4 / v6: proxy sums)    │─────╯
+│   0 │ A                about: logo, version and build    ?  show or hide this help         │─────╮
+╰─────│ Grid state: up green (UDP ok bright, unch mid, no UDP lime), dead slate.             │0 GiB│
+╭ Prox│ Connecting/dropped blue, parked dim. Green brightness is throughput.                 │65536│
+│up   │ IPv6 layer (h): yes+UDP blue, unch mid blue, no UDP lime, no gray, unk navy.         │     │
+│dropp│ A bright dot fades after recent traffic. proxy.afterglow_seconds sets the time.      │     │
+│conne│ One dot is one proxy. A cell has upper and lower dots.                               │─────╯
+│dead │ Groups show the worst state. Hover or click for addresses.                           │
+╰─────│ Mono/colorblind: health uses blocks (worst style); IPv6 uses 6 v ! . ? x symbols.    │
+╭ Even│ Colorblind uses bold and dim. Hover for each state.                                  │
+│3d ag│ Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols. │
+╰─────│ The page tabs need a 20 row terminal. Smaller screens keep the compact view.         │
  q qui╰──────────────────────────────────────────────────────────────────────────────────────╯mouse
