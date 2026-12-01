@@ -238,7 +238,7 @@ The default `drop` mode discards mismatched frames before decode and reports eac
 
 `urnet-tools proxy scan` starts a bounded UDP and IPv6 refresh on one provider. The provider logs `🔍 [proxy][scan] started:` with the candidate count and worker count, then a completion line with the reason, checked count, total and duration. Reasons are complete, deadline, deferred, partial, cancelled and panic. A deferred scan means pressure stayed high through the pause window. Two reasons end the request before a scan runs, so they write no completion line: `error`, when the proxy state or the proxy URL source cannot be read, and `disabled`, when `udp_probe` and `proxy_ipv6_probe` are both off. The status reason records `error` or `disabled`. On discovery failure, the command prints the underlying error text.
 
-The snapshot carries `proxies.scan` with running, started, checked, total and reason, and `proxies.direct` with the native UDP and IPv6 result. The status output shows both blocks. The top view does not show the native result. It switches the proxy heatmap to Sonar while a scan runs. The existing `urnet_proxy_udp_proxies` and `urnet_proxy_ipv6_proxies` gauges update as results land. The scan adds no new metric.
+The snapshot carries `proxies.scan` with running, started, checked, total and reason, and `proxies.direct` with the native UDP and IPv6 result. The status output shows both blocks. When the pool has no proxy cells, the top view shows the native UDP/IPv6 result with the scan state. It switches the proxy heatmap to Sonar while a scan runs. The existing `urnet_proxy_udp_proxies` and `urnet_proxy_ipv6_proxies` gauges update as results land. The scan adds no new metric.
 
 ## Metrics reference
 
