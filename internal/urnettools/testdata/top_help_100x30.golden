@@ -2,7 +2,7 @@
  [1 Ov│ q, Esc, Ctrl-C   quit                    Tab, Shift-Tab   next or previous provider  │
 ╭ Bill│ ]  [             next or previous page   1 - 9            go to a page               │─────╮
 │40 Mi│ h                toggle Proxies heatmap between health and IPv6                      │     │
-│     │ p                show or hide the page tabs                                          │     │
+│     │ p                show or hide page tabs   t  cycle graph history: 10m, 1h, 24h       │     │
 │     │ s                page 6: switch between one combined chart and one chart per family  │     │
 │20 Mi│ +  -             change refresh interval, down to 100ms                              │     │
 │     │ w  W             graph time scale: 10s, 1m, 5m, 15m                                  │     │
@@ -11,7 +11,7 @@
 ╰─────│ m                menu: color theme, graph style and heatmap style                    │     │
 ╭ Tota│ K                mouse mode, or keyboard mode to select text                         │     │
 │60 Mi│ c                copy the screen to the clipboard                                    │cl   │
-│     │ t                cycle graph history: 10m, 1h, 24h                                   │ 0.21│
+│     │ S                start a UDP and IPv6 capability scan on the selected provider       │ 0.21│
 │     │ o                show all providers      g  list where goroutines are parked         │     │
 │30 Mi│ a / i / v        alerts / resource gauges / carriers                                 │     │
 │     │ L                enable lingering for the provider's user                            │     │

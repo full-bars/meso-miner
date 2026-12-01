@@ -38,7 +38,7 @@ func controlSocketPath() (string, error) {
 // controlRequest is one line of the socket protocol: newline-delimited JSON,
 // one request per line, one response per line, in order.
 type controlRequest struct {
-	Cmd     string `json:"cmd"` // "set", "clear", "get", "status", "history", "version", "snapshot", "traffic", "internals", "goroutines", "trim_preview", "ledger", "extender", "diag", "shutdown", or "audit"
+	Cmd     string `json:"cmd"` // "set", "clear", "get", "status", "history", "version", "snapshot", "traffic", "internals", "goroutines", "trim_preview", "ledger", "diag", "extender", "shutdown", "audit", or "proxy_scan"
 	Key     string `json:"key"`
 	Value   string `json:"value,omitempty"`
 	Limit   int    `json:"limit,omitempty"`   // for "history" command
@@ -111,6 +111,9 @@ type controlResponse struct {
 // and removes the socket file — call it (or just let ctx cancellation do
 // the equivalent) on shutdown.
 func startControlSocket(ctx context.Context, state *controlState) (func(), error) {
+	// Background work this socket starts follows the provider's lifetime,
+	// so a clean shutdown cancels it instead of leaving it to process exit.
+	state.setLifetimeContext(ctx)
 	path, err := controlSocketPath()
 	if err != nil {
 		return nil, err
@@ -1054,6 +1057,25 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		entries, nextCursor := globalAuditRing.Entries(limit, req.Cursor)
 		return controlResponse{OK: true, Entries: entries, NextCursor: nextCursor}
 
+	case "proxy_scan":
+		started, reason := startProxyScanFromControl(state)
+		entry := CommandAudit{
+			Timestamp: time.Now(),
+			Cmd:       "proxy_scan",
+			Source:    "control-socket",
+			OK:        started,
+		}
+		if started {
+			entry.Value = reason
+		} else {
+			entry.Error = reason
+		}
+		recordAndPersist(entry)
+		if !started {
+			return controlResponse{OK: false, Error: reason}
+		}
+		return controlResponse{OK: true, Value: reason}
+
 	case "shutdown":
 		// Record the operator's remote stop in the audit ring.
 		recordAndPersist(CommandAudit{
@@ -1076,6 +1098,11 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		go func() {
 			time.Sleep(50 * time.Millisecond)
 			state.shutdownFn()
+			// Once the lifetime context is canceled, drain a scan started
+			// over this socket so its state writes land before exit.
+			if lifetime := state.lifetimeContext(); lifetime != nil && lifetime.Err() != nil {
+				globalProxyScanRunner.stopAndWait()
+			}
 		}()
 		return controlResponse{OK: true, Value: "shutting down"}
 

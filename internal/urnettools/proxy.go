@@ -226,7 +226,7 @@ func withProxyRemoveYes(opArgs []string, force bool) []string {
 
 func cmdProxy(args []string, force, dryRun bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("proxy requires a subcommand: add <file> | paste | clear | remove | refresh | add-source <url> | remove-source <url> | health | traffic | ids | remove-dead | trim [<N>] | audit")
+		return fmt.Errorf("proxy requires a subcommand: add <file> | paste | clear | remove | refresh | add-source <url> | remove-source <url> | health | traffic | ids | scan | remove-dead | trim [<N>] | audit")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -253,6 +253,7 @@ Subcommands:
   health                 proxy health from state files (single target)
   traffic                proxy traffic from state files (single target)
   ids                    client_id per proxy from JWT store (single target)
+  scan                   refresh UDP and IPv6 capability for online proxies
   remove-dead            remove dead/degraded proxies (single target)
   trim [<N>]             show the trim cap, or hold running proxies at N (off clears)
   audit [action]         inspect or toggle automated proxy audit engine (status|on|off|release)
@@ -607,6 +608,18 @@ Targets and batch flags work as for other commands (--unit/--user/--network,
 			}
 			return providerSubcommand(p, append([]string{"proxy", "remove-dead"}, positionals...)...)
 		}
+	case "scan":
+		if all || len(include) > 0 || len(exclude) > 0 {
+			return fmt.Errorf("proxy scan operates on ONE provider — use --unit/--user/--network to target it")
+		}
+		if len(positionals) > 0 {
+			return errUnexpectedPositional("proxy scan", positionals)
+		}
+		p, err := selectTarget(providers, t)
+		if err != nil {
+			return err
+		}
+		return cmdProxyScanTarget(p, dryRun)
 	case "audit":
 		if all || len(include) > 0 || len(exclude) > 0 {
 			return fmt.Errorf("proxy audit operates on ONE provider — use --unit/--user/--network to target it")
@@ -617,7 +630,7 @@ Targets and batch flags work as for other commands (--unit/--user/--network,
 		}
 		return cmdProxyAuditTarget(p, positionals, dryRun)
 	default:
-		return fmt.Errorf("unknown proxy subcommand %q (add|paste|clear|health|traffic|ids|refresh|remove-dead|add-source|remove-source|trim|audit)", sub)
+		return fmt.Errorf("unknown proxy subcommand %q (add|paste|clear|health|traffic|ids|refresh|remove-dead|add-source|remove-source|trim|scan|audit)", sub)
 	}
 
 	// Destructive gate for clear/remove; add/refresh are additive.
@@ -725,6 +738,33 @@ func formatProxyAuditStatus(as *ProxyAuditStatus, now time.Time) []string {
 		lines = append(lines, "  last pass thin: too few proxies could be graded from this box, so nothing was parked")
 	}
 	return lines
+}
+
+// sendProxyScanRequest is a seam for tests; the real request is a plain
+// non-persisted control command, never a queued setting.
+var sendProxyScanRequest = func(sockPath string) (controlResponse, error) {
+	return sendSocketRequest(sockPath, controlRequest{Cmd: "proxy_scan"})
+}
+
+// cmdProxyScanTarget starts one bounded capability scan on one provider.
+func cmdProxyScanTarget(p Provider, dryRun bool) error {
+	if dryRun {
+		fmt.Printf("[dry-run] would proxy scan on %s\n", providerLabel(p))
+		return nil
+	}
+	if strings.TrimSpace(p.StateDir) == "" {
+		return fmt.Errorf("provider %s has no state directory", providerLabel(p))
+	}
+	sockPath := filepath.Join(p.StateDir, "provider.sock")
+	resp, err := sendProxyScanRequest(sockPath)
+	if err != nil {
+		return fmt.Errorf("connect to provider on %s: %w", sockPath, err)
+	}
+	if !resp.OK {
+		return fmt.Errorf("provider rejected proxy scan on %s: %s", sockPath, resp.Error)
+	}
+	fmt.Printf("proxy scan: %s on %s\n", resp.Value, providerLabel(p))
+	return nil
 }
 
 // cmdProxyAuditTarget executes a proxy audit command on a single targeted provider.
