@@ -46,9 +46,16 @@ func TestProxyScanCommandWiring(t *testing.T) {
 }
 
 func TestProxyHelpListsScan(t *testing.T) {
-	help := newProxyCmd().Long
+	cmd := newProxyCmd()
+	var runErr error
+	help := captureWalletStderr(t, func() {
+		runErr = cmd.RunE(cmd, []string{"--help"})
+	})
+	if runErr != nil {
+		t.Fatalf("proxy --help: %v", runErr)
+	}
 	if !strings.Contains(help, "scan") {
-		t.Fatalf("proxy help does not list scan: %s", help)
+		t.Fatalf("displayed proxy help does not list scan: %s", help)
 	}
 }
 

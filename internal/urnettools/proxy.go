@@ -226,7 +226,7 @@ func withProxyRemoveYes(opArgs []string, force bool) []string {
 
 func cmdProxy(args []string, force, dryRun bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("proxy requires a subcommand: add <file> | paste | clear | remove | refresh | add-source <url> | remove-source <url> | health | traffic | ids | remove-dead | trim [<N>] | audit")
+		return fmt.Errorf("proxy requires a subcommand: add <file> | paste | clear | remove | refresh | add-source <url> | remove-source <url> | health | traffic | ids | scan | remove-dead | trim [<N>] | audit")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -253,6 +253,7 @@ Subcommands:
   health                 proxy health from state files (single target)
   traffic                proxy traffic from state files (single target)
   ids                    client_id per proxy from JWT store (single target)
+  scan                   refresh UDP and IPv6 capability for online proxies
   remove-dead            remove dead/degraded proxies (single target)
   trim [<N>]             show the trim cap, or hold running proxies at N (off clears)
   audit [action]         inspect or toggle automated proxy audit engine (status|on|off|release)
