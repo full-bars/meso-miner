@@ -30,7 +30,7 @@ Not sure which guide to read? Pick your level:
 
 ## ✨ What meso-miner adds
 
-- **Proxy handling made easy.** Load proxies from a file or a live URL, add or remove them while the provider runs, and see which ones are healthy (`urnet-tools proxy health`) with an A to F grade.
+- **Proxy handling made easy.** Load proxies from a file or a live URL, add or remove them while the provider runs, check health with `urnet-tools proxy health`, and refresh UDP and IPv6 capability with `urnet-tools proxy scan`.
 - **Updates without a process gap.** On an eligible node `urnet-tools update` hands over to the new version with automatic rollback, so there is no window without a provider process. Proxy connections rebuild over about 30 seconds after the handover, and the update falls back to a restart when HotSwap cannot run. See [HotSwap](docs/HotSwap.md).
 - **Change settings live.** `urnet-tools set` changes tuning without editing service files or restarting.
 - **Built-in traffic numbers.** `urnet-tools usage` shows billable traffic against control traffic, with history graphs.
@@ -81,7 +81,8 @@ Most operators need to do one thing: sign a single wallet message, once, from th
 
 ### Install
 
-**🐧 Linux (systemd)**
+<details>
+<summary>🐧 Linux (systemd)</summary>
 
 ```sh
 curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_Linux.sh | sh
@@ -89,13 +90,19 @@ curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/mai
 
 For Alpine/OpenRC, run the Linux installer from a root shell. See [docs/OpenRC.md](docs/OpenRC.md).
 
-**🍎 macOS (launchd)**
+</details>
+
+<details>
+<summary>🍎 macOS (launchd)</summary>
 
 ```sh
 curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_Mac.sh | sh -s -- install
 ```
 
-**🪟 Windows (PowerShell)**
+</details>
+
+<details>
+<summary>🪟 Windows (PowerShell)</summary>
 
 ```powershell
 irm https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_Win32.ps1 | iex
@@ -127,26 +134,38 @@ Windows Defender may flag this one-liner. See the note below.
 
 </details>
 
-**🐋 Docker**
+</details>
+
+<details>
+<summary>🐋 Docker</summary>
 
 ```sh
 docker pull ghcr.io/full-bars/meso-miner:latest
 ```
 
-**🐋 Docker Wrapper (Optional but Recommended -- For docker deployments, install this to control and interact with your container)**
+</details>
+
+<details>
+<summary>🐋 Docker Wrapper (Optional but Recommended -- For docker deployments, install this to control and interact with your container)</summary>
 
 ```sh
 curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/install-urnet-docker.sh | sh
 ```
 
-**😈 FreeBSD** (the base system's `fetch` is enough; see [docs/FreeBSD.md](docs/FreeBSD.md))
+</details>
+
+<details>
+<summary>😈 FreeBSD (the base system's `fetch` is enough; see [docs/FreeBSD.md](docs/FreeBSD.md))</summary>
 
 ```sh
 fetch -qo urnet-install.sh https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_FreeBSD.sh
 sudo sh urnet-install.sh install
 ```
 
-**🐡 OpenBSD (rc.d)**
+</details>
+
+<details>
+<summary>🐡 OpenBSD (rc.d)</summary>
 
 Run this as a regular user with configured `doas` or `sudo` access.
 
@@ -157,6 +176,7 @@ ftp -o urnet-install.sh https://raw.githubusercontent.com/full-bars/meso-miner/r
 
 The installer installs the provider and an `rc.d` service managed by `rcctl`. See [docs/OpenBSD.md](docs/OpenBSD.md).
 
+</details>
 ### After you install
 
 After installation, authenticate and start providing:

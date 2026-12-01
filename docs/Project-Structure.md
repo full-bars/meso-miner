@@ -4,6 +4,9 @@ A map of the meso-miner repository, grouped by what each part is for. You do not
 
 meso-miner is the production-oriented fork of the URnetwork provider. The Go module is still named `github.com/urnetwork/connect`, so import paths look like upstream. Go 1.27.4.
 
+
+The `top_heatmap_*.go` files render the selectable proxy heatmaps. Aurora and Blocks keep the rendered cell-to-proxy mapping for popup inspection, including grouped cells.
+
 ## The three programs you actually run
 
 | Program | Source | What it is |
