@@ -3,6 +3,7 @@ package urnettools
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -247,6 +248,7 @@ func TestCmdProxyAuditRelease_ConfirmsToUser(t *testing.T) {
 
 func TestRunLeadingTargetFlagBeforeProxySubcommand(t *testing.T) {
 	stateDir := shortSocketDir(t)
+	missingPasteFile := filepath.Join(stateDir, "missing.txt")
 	sockPath := filepath.Join(stateDir, "provider.sock")
 	startAuditSocket(t, sockPath, func(req controlRequest) string {
 		if req.Cmd == "audit" && req.Action == "status" {
@@ -257,7 +259,7 @@ func TestRunLeadingTargetFlagBeforeProxySubcommand(t *testing.T) {
 
 	origP, origS := discoverProcessesFn, discoverStoppedFn
 	discoverProcessesFn = func() []Provider {
-		return []Provider{{User: "test-user", StateDir: stateDir, Unit: "c", Running: true}}
+		return []Provider{{User: "test-user", StateDir: stateDir, Unit: "c", Binary: "/test/provider", Running: true}}
 	}
 	discoverStoppedFn = func([]Provider) []Provider { return nil }
 	defer func() { discoverProcessesFn, discoverStoppedFn = origP, origS }()
@@ -271,11 +273,21 @@ func TestRunLeadingTargetFlagBeforeProxySubcommand(t *testing.T) {
 		t.Fatalf("expected audit status output, got %q", auditOut)
 	}
 
-	// Leading selector before proxy paste must also reach paste (not fail with
-	// unknown proxy subcommand "--unit"). Dry-run with a missing file proves
-	// paste's own argument parser ran.
-	err := Run([]string{"--unit", "c", "proxy", "paste", "--file=" + filepath.Join(stateDir, "missing.txt")})
-	if err == nil || strings.Contains(err.Error(), "unknown proxy subcommand") {
-		t.Fatalf("Run(--unit c proxy paste) = %v, want paste file error (not unknown proxy subcommand)", err)
+	// Leading selector before proxy paste must reach the selected provider with
+	// the missing-file argument intact, not fail in urnet-tools argument parsing.
+	previousPasteSubcommand := proxyPasteProviderSubcommand
+	proxyPasteProviderSubcommand = func(p Provider, args ...string) error {
+		if p.Binary == "" {
+			return errors.New("paste provider has no binary path")
+		}
+		if len(args) != 3 || args[0] != "proxy" || args[1] != "paste" || args[2] != missingPasteFile {
+			return fmt.Errorf("paste args = %q", args)
+		}
+		return errors.New("proxy paste: file not found")
+	}
+	t.Cleanup(func() { proxyPasteProviderSubcommand = previousPasteSubcommand })
+	err := Run([]string{"--unit", "c", "proxy", "paste", "--file=" + missingPasteFile})
+	if err == nil || err.Error() != "proxy paste: file not found" {
+		t.Fatalf("Run(--unit c proxy paste) = %v, want the paste missing-file error", err)
 	}
 }

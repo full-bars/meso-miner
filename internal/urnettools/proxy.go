@@ -85,6 +85,11 @@ func providerSubcommand(p Provider, args ...string) error {
 	return nil
 }
 
+// proxyPasteProviderSubcommand is the paste delegation seam used by the CLI
+// argument-routing tests. It keeps those tests independent of a live provider
+// process while preserving providerSubcommand as the production default.
+var proxyPasteProviderSubcommand = providerSubcommand
+
 // homeForUser returns the home directory for an OS user via getent on Unix,
 // or user profile resolution on Windows.
 func homeForUser(user string) string {
@@ -580,7 +585,7 @@ Targets and batch flags work as for other commands (--unit/--user/--network,
 		// Pass through all args (positionals + flags like --file=<path>)
 		pasteArgs := []string{"proxy", "paste"}
 		pasteArgs = append(pasteArgs, positionals...)
-		return providerSubcommand(p, pasteArgs...)
+		return proxyPasteProviderSubcommand(p, pasteArgs...)
 
 	case "health", "traffic", "ids", "remove-dead":
 		// These are single-target subcommands (selectTarget, not
