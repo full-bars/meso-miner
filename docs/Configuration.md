@@ -337,3 +337,12 @@ What to look at:
 - `[health][govern]` in the heartbeat and the `urnet_govern_*` metrics (`mode`, `degraded`, `budget_rate`, `waiting`, `attempts`, `died_young`, `flap_backoffs_total`).
 
 The protection is on by default and needs no setup. Set `URNETWORK_GOVERN=shadow` to observe and log only, or `URNETWORK_GOVERN=off` to disable it; both need a restart.
+
+## Automatic peer resource caps
+
+The provider enforces automatic per-peer resource limits. None of these settings are exposed through `urnet-tools` or environment variables; their values are automatic.
+
+- **Handshake inbox bound.** Each per-peer handshake inbox is bounded at 512 KiB. This applies in every encryption mode.
+- **`MaxSessionCount` (live per-peer sessions) and `MaxPeerSequenceCount` (live ordinary receive sequences).** Both default to one slot per MiB of RAM, with a floor of 4096 and a ceiling of 32768. Inside a container, RAM comes from the cgroup limit (cgroup v2, then cgroup v1); on other platforms, it comes from the host total. An unreadable value maps to the 4096 floor.
+- **Admission and accounting.** Control sources never count and are never refused. A live peer that retries is not refused at the limit. Retiring workers count until they exit, and refused peers release their queue budget. Measured cost (structures only) is about 1.8 KB per session and about 9 KB per receive sequence.
+- **Encryption mode interaction.** The session layer defaults to off (`EncryptionModeOff`), so `MaxSessionCount` applies only when the session layer is on. At the session cap, new peers are refused in Opportunistic and Required mode with no plaintext fallback. `MaxPeerSequenceCount` and the 512 KiB handshake bound apply in every mode.
