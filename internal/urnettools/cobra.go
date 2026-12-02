@@ -314,7 +314,7 @@ Keys:
 func newDiagCmd() *cobra.Command {
 	return withHelp(newCobraCmd("diag", "capture memory and CPU evidence from the running provider", nil, func(cmd *cobra.Command, args []string) error {
 		return cmdDiag(args)
-	}), "Ask the running provider to write a diagnostic bundle: a heap profile, every goroutine's stack, a 30 second CPU profile, and a plain-language summary.txt with the memory, goroutine and garbage-collector numbers. Use it when a provider is using a lot of memory or CPU and you want to know why, without restarting it (a restart resets the provider and destroys the state you wanted to see). The provider keeps serving traffic throughout and nothing is restarted. It takes no flags or arguments and opens no network port; the request goes over the owner-only control socket, so run it as the user the provider runs as, or with sudo. The files are written to <state dir>/diag/<UTC timestamp>/ with owner-only permissions; the five newest bundles are kept. It refuses to start when the filesystem holding the diag directory (<state dir>/diag) has less than 512 MiB of free space, and only one capture runs at a time. The bundle can contain session tokens, so do not post it publicly.", "  urnet-tools diag")
+	}), "Capture a diagnostic bundle from the running provider: a heap profile, every goroutine's stack, a 30-second CPU profile and a plain-language summary.txt with memory, goroutine and garbage-collector numbers. Use it to inspect high memory or CPU use without restarting. A restart resets the provider and destroys the state you want to inspect. The provider keeps serving traffic and nothing restarts. The command takes no flags or arguments and opens no network port. It uses the owner-only control socket, so run it as the provider user or with sudo. Files have owner-only permissions under <state dir>/diag/<UTC timestamp>/. The five newest bundles are kept. It refuses to start if the filesystem holding <state dir>/diag has less than 512 MiB free. Only one capture runs at a time. Bundles can contain session tokens, so do not post them publicly.", "  urnet-tools diag")
 }
 
 func newSnStatusCmd() *cobra.Command {
@@ -375,14 +375,13 @@ func newUpdateCmd() *cobra.Command {
 func newIdleUpdateCmd() *cobra.Command {
 	long := `Wait for billable traffic to drop below a threshold before applying a provider update.
 
-Instead of updating immediately and severing active client connections mid-flight,
-idle-update continuously polls the provider's billable relay traffic rate. When traffic
-remains below --threshold for a sustained --window, it performs a 5-second verification
-pass and then downloads, verifies, and installs the update.
+An immediate update severs active client connections. This command polls the
+provider's billable relay traffic rate. When traffic stays below --threshold
+for the full --window, it runs a 5-second check, then downloads, verifies and
+installs the update.
 
-A fallback --timeout ceiling ensures maintenance runs and automated scripts do not wait
-indefinitely if low-volume background traffic never fully ceases. When the timeout is
-reached, it logs a notice and proceeds with the update.
+Set --timeout to limit the wait if background traffic continues. When the
+timeout expires, the command logs a notice and runs the update.
 
 Flags:
   --threshold <bytes/s>   Max billable throughput to be considered idle (default: 5120 = 5 KiB/s)
@@ -451,7 +450,7 @@ func newVersionCmd() *cobra.Command {
 	return withHelp(newCobraCmd("version", "print this tool's version and each provider's", nil, func(cmd *cobra.Command, args []string) error {
 		printToolVersionAndProviders()
 		return nil
-	}), "Print the urnet-tools build version, then every discovered provider and the version it is actually running. This is what to verify an upgrade with, rather than the exit status of 'update'. Use -v for the tool's own version alone.", "  urnet-tools version")
+	}), "Print the urnet-tools build version, then each discovered provider and its running version. Verify an upgrade with this output, not the exit status of 'update'. Use -v for the tool's version alone.", "  urnet-tools version")
 }
 
 func newDefaultCmd() *cobra.Command {
