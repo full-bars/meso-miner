@@ -155,7 +155,9 @@ curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/mai
 </details>
 
 <details>
-<summary>😈 FreeBSD (the base system's `fetch` is enough; see [docs/FreeBSD.md](docs/FreeBSD.md))</summary>
+<summary>😈 FreeBSD (rc.d)</summary>
+
+The base system's `fetch` is enough. See [docs/FreeBSD.md](docs/FreeBSD.md) for details.
 
 ```sh
 fetch -qo urnet-install.sh https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_FreeBSD.sh
