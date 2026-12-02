@@ -387,6 +387,9 @@ func newDockerProxyCmd() *cobra.Command {
 				"  urnet-docker proxy audit off --unit mynetwork-provider\n"+
 				"  urnet-docker proxy audit release 1.2.3.4:1080 --unit mynetwork-provider\n"+
 				"  urnet-docker proxy audit release --all --unit mynetwork-provider"),
+		dockerProxySub("exclude", "exclude [<pattern>] [target]", "list, add or remove a URL-fetch exclude pattern", "Manage the URL-fetch exclude patterns for the provider inside the targeted container. With no pattern, list them. With a pattern, add it, and with --remove, delete it. Future URL fetches skip matching hosts. Proxies that already run stay until you remove them with 'proxy remove --match'.", "  urnet-docker proxy exclude 1.2.3.4 --unit mynetwork-provider\n"+
+			"  urnet-docker proxy exclude 1.2.3.4 --remove --unit mynetwork-provider\n"+
+			"  urnet-docker proxy exclude --unit mynetwork-provider"),
 	)
 	return proxy
 }
