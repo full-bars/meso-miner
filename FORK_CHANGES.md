@@ -9,6 +9,63 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 ---
 
+## Blocklist data set versions and signed updates
+
+**Purpose**: Keep the decoder and the generator compatible with the tables that upstream generates, so the blocklist sync can copy them.
+
+**Files added**: `ip_blocker_update.go`, `ip_blocker_update_test.go`, `blocker/sign/main.go`, `blocker/sign/main_test.go` and `blocker/update_payload_test.go`.
+
+**Files changed**: `ip_blocker.go`, `blocker/main.go`, `blocker/main_test.go`, `blocker/packed_data_test.go` and `blocker/packed_literal_test.go`.
+
+**Behavior**:
+- **Data set version** (`ip_blocker.go`, `blocker/main.go`): the blocker reads one immutable data set through an atomic pointer. Each data set has a version, its generation time. The generated table sets `blockerEmbeddedVersion` from `init`. The generator stamps `blockerGeneratedVersion`, and `-version-unix` fixes it.
+- **Signed network update** (`ip_blocker_update.go`): `BlockerUpdater` can replace the embedded data set with a verified update. It refuses a file over 2 MiB, a signature that does not verify against the compiled key, a version that is not newer, and a version more than 48 hours in the future. On any error it keeps the current data. The compiled key is empty, so `NewBlockerUpdater` returns nil and nothing is fetched. Nothing in this repository calls it.
+- **Update payload and signer** (`blocker/main.go`, `blocker/sign`): the generator writes the unsigned payload with `-update-out`, and `blocker/sign` signs it from a key file.
+- **Local test difference**: the "another blocker" case in `TestBlockerUpdaterInert` uses a small local stand-in blocker, because the upstream test helper is not in this repository.
+
+---
+
+## First sends are counted after a successful write
+
+**Purpose**: Keep the first-send statistics to writes that reached the wire.
+
+**Files changed**: `transfer.go` and `transfer_send_stats_test.go`.
+
+**Behavior**: `recordTransferFirstSend` runs inside the success branch of the send. A failed first write no longer counts as a first send, as resends already did. The change affects statistics only. `TestTransferSendStats_FailedFirstWriteIsNotAFirstSend` fails on the previous code.
+
+---
+
+## urnet-docker exec target, proxy exclude help and help corrections
+
+**Purpose**: Make `urnet-docker exec` honor a container name, describe `proxy exclude` as it works, and correct help statements that the code did not match.
+
+**Files changed**: `internal/urnettools/cli_docker.go`, `internal/urnettools/cobra_docker.go`, `internal/urnettools/cobra.go`, `internal/urnettools/restore_delegate.go`, `internal/urnettools/baseline.go`, `internal/urnettools/cmd_direct.go`, `internal/urnettools/enforcement.go`, `internal/urnettools/docker_test.go` and `internal/urnettools/help_menu_sync_test.go`.
+
+**Behavior**:
+- **Exec target** (`cli_docker.go`): a bare container name selects that container. A name that matches no container is an error. A name combined with `--pid` is an error. Everything after `--` goes to the container unchanged.
+- **Proxy exclude** (`cobra_docker.go`): the command is kept. The container's tool sends it to the provider, which lists, adds and removes URL-fetch exclude patterns. The help now says that, and a test checks that `--remove` reaches the container.
+- **Help corrections**: `auth` prompts for the code when it is omitted. `set <key> off` can also clear a key. `baseline compare` takes marks or timestamp prefixes and ignores them when there is no upgrade in the record. A saved `direct on` or `direct off` takes precedence over `DISABLE_DIRECT_IP`. `completion` is in the root menu. `get --help` shows its own help.
+
+---
+
+## Receive buffer waits for a replaced sequence without its lock
+
+**Purpose**: Stop a receive callback that needs the receive buffer lock from blocking the replacement of its own sequence.
+
+**Files added**: `transfer_receive_buffer_wait_test.go`.
+
+**Files changed**: `transfer.go` and `transfer_receive_sequence_cap_test.go`.
+
+**Behavior**:
+- **Wait without the lock** (`transfer.go`): `ReceiveBuffer.pack` cancels the old sequence of a peer, releases the buffer lock, waits for the old sequence to exit and then decides again from the current state. A sequence that has already exited is replaced without releasing the lock.
+- **Slot kept across the wait**: a peer that replaces its own sequence keeps its slot, up to twice the limit while retiring workers exit. The per-peer cap behaves as before.
+- **Close, Cancel and Flush during the wait**: each bumps a counter under the lock. A replacement whose wait overlapped one drops its pack, and the sender resends.
+- **Late pack of the replaced generation**: the sequence is marked while a replacement waits for it, and a late pack that meets the mark is dropped, so it cannot open a second worker.
+- **Known limit**: a callback that never returns still holds up its own sequence. While a replacement waits, the receive loop that called the buffer does not read its next frame, so a slow callback also delays the other peers of this client.
+- **Tests**: `transfer_receive_buffer_wait_test.go` models the run loop of the old sequence. Six of its seven tests fail on the previous code. One existing cap test now sets one more worker in its backlog, because the replaced worker retires during the wait.
+
+---
+
 ## Security hardening for contract MAC, DNS carrier, IPv6 ranges and peer caps
 
 **Purpose**: Tighten contract verification, DNS carrier parsing, IPv6 destination exclusions and per-peer resource limits.
