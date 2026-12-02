@@ -5264,6 +5264,10 @@ type ReceiveBuffer struct {
 	liveOrdinaryWorkers    int
 	receiveSequences       map[receiveSequenceId]*ReceiveSequence
 	headReceiveSequenceIds map[receiveSequenceHeadKey]receiveSequenceId
+	// Close, Cancel and Flush count here under the mutex. A replacement that
+	// waits without the mutex compares the count afterwards and drops its pack
+	// when it changed, because those calls could not see the pending replacement.
+	cancelEpoch uint64
 }
 
 func NewReceiveBuffer(ctx context.Context,
@@ -5377,9 +5381,18 @@ func (self *ReceiveBuffer) pack(receivePack *ReceivePack, timeout time.Duration)
 								// Flush or ReceiveQueueSizeAndMessageTypes). Wait without the
 								// mutex, then decide again from the current state, because the
 								// sequences can change while it is released.
+								cancelEpoch := self.cancelEpoch
 								self.mutex.Unlock()
 								headReceiveSequence.WaitForExit()
 								self.mutex.Lock()
+								if self.cancelEpoch != cancelEpoch {
+									// A Close, Cancel or Flush ran while the mutex was free. It cancelled the
+									// sequences it could see, so do not open the replacement. The sender keeps
+									// the pack until it is acked.
+									self.client.recordReceivePackHandoffDrop(receivePack.MessageByteCount)
+									MessagePoolReturn(receivePack.TransferFrameBytes)
+									return nil
+								}
 								continue
 							}
 							delete(self.receiveSequences, headReceiveSequenceId)
@@ -5501,6 +5514,7 @@ func (self *ReceiveBuffer) ReceiveQueueSizeAndMessageTypes(source TransferPath, 
 func (self *ReceiveBuffer) Close() {
 	self.mutex.Lock()
 	defer self.mutex.Unlock()
+	self.cancelEpoch += 1
 
 	// cancel all open sequences
 	// the control of the sequence will close it
@@ -5512,6 +5526,7 @@ func (self *ReceiveBuffer) Close() {
 func (self *ReceiveBuffer) Cancel() {
 	self.mutex.Lock()
 	defer self.mutex.Unlock()
+	self.cancelEpoch += 1
 
 	// cancel all open sequences
 	for _, receiveSequence := range self.receiveSequences {
@@ -5522,6 +5537,7 @@ func (self *ReceiveBuffer) Cancel() {
 func (self *ReceiveBuffer) Flush() {
 	self.mutex.Lock()
 	defer self.mutex.Unlock()
+	self.cancelEpoch += 1
 
 	// cancel all open sequences
 	for _, receiveSequence := range self.receiveSequences {
