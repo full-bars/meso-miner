@@ -23,10 +23,10 @@ Everything the provider binary does that is not the shared network stack.
 
 - Entry point and runtime: `main.go`, `startup_banner.go`, `control_socket.go`, `control_state.go`, `pending_overrides.go`, `hotswap*.go`, `thrash_watchdog.go`, `liveness_watchdog.go`, `loop_supervisor.go`.
 - Proxy handling: `proxy_url*.go` (URL sources), `proxy_reload.go` (hot reload), `proxy_state.go`, `proxy_id.go`, `proxy_health_log.go`, `proxy_slow_retry.go`, `proxy_probe.go`, `proxy_benchmark.go`, `proxy_grade_*.go`, `proxy_trim*.go`, `proxy_udp_check.go`, `proxy_udp_egress.go`, `proxy_ipv6_probe.go`, `proxy_ipv6_stage.go`, `proxy_ipv6_udp.go`, `proxy_dualstack.go`, `proxy_udp_sweep.go`, `proxy_udp_persist.go`, `proxy_udp_identity.go`, `socks5_udp.go`, `ssrf_guard.go`.
-- Login and identity: `auth_rate_limiter.go`, `proxy_admission_gate.go`, `client_jwt_*.go`, `network_refresh.go`, `renewal_watcher.go`, `wallet_*.go`.
+- Login and identity: `auth_rate_limiter.go`, `proxy_admission_gate.go`, `client_jwt_*.go`, `client_identity_*.go`, `jwt_store_lock*.go`, `network_refresh.go`, `renewal_watcher.go`, `wallet_*.go`.
 - Transport choices: `family_transport.go` (dual-stack for the direct identity), `h3_*.go` (HTTP/3), `direct.go`.
 - Bittensor and claim commands: `sn*.go`, `claim_*.go`, `bt_*.go`, `fleet*.go`, `storage_preparation_unix.go`, `hotkey_wallet.go` (including offline mainnet fleet storage preparation and epoch 8 late-binding reporting).
-- Logging and diagnostics: `tlog.go`, `shmlog_*.go`, `important_log.go`, `audit_ring.go`, `node_snapshot*.go`, `metrics_*.go` (Prometheus), `incident_capture.go`.
+- Logging and diagnostics: `tlog.go`, `shmlog_*.go`, `important_log.go`, `audit_ring.go`, `node_snapshot*.go`, `metrics_*.go` (Prometheus), `metrics_persist.go` (the persisted counters behind them), `lifetime_metrics.go` (the saved lifetime totals), `incident_capture.go`.
 
 ## Operator tool (`cmd/urnet-tools/`, `cmd/urnet-docker/`, `internal/`)
 
