@@ -36,7 +36,7 @@ Operators with **many distinct, stable public IP ranges** that are not shared wi
 The chain figures below are read from the chains by a scheduled job, and every dollar amount is an estimate from an external TAO price feed, so this page does not carry hand-maintained numbers. GitHub runs scheduled jobs on a best-effort basis and can delay them by hours, so the "last changed" line, not the clock, tells you how fresh they are. The bullets after the table explain what each figure means.
 
 <!-- BEGIN SN25 LIVE NUMBERS (generated) -->
-_Live values · last changed 2026-12-03 20:56 UTC · refreshed automatically_
+_Live values · last changed 2026-12-03 21:34 UTC · refreshed automatically_
 
 | | Value |
 |---|---|
@@ -47,7 +47,7 @@ _Live values · last changed 2026-12-03 20:56 UTC · refreshed automatically_
 | Immunity after registering | 21,600 blocks (~3.0 days) |
 | Tempo | 360 blocks (~72 minutes) |
 | Gas price, chain 964 | 5.0 gwei (a plain transfer of 21,000 gas costs ~$0.02) |
-| One node binding | 245,301 gas, about 0.001227 TAO (~$0.21) |
+| One node binding | 245,301 gas, about 0.001227 TAO (~$0.22) |
 | Commitment oracle | address set, balance 0.1372 TAO (~$24), 27 transactions sent |
 | Coordinator | not paused |
 <!-- END SN25 LIVE NUMBERS (generated) -->
