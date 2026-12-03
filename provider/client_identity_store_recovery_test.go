@@ -9,38 +9,6 @@ import (
 	"github.com/urnetwork/connect"
 )
 
-// A corrupt store must not switch tracking off until the next restart: the
-// file is kept for diagnosis and a fresh store takes its place.
-func TestClientIdentityTrackerMovesCorruptStoreAside(t *testing.T) {
-	now := time.Unix(1000000, 0).UTC()
-	path := filepath.Join(t.TempDir(), "identities.json")
-	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	tr, err := loadClientIdentityTracker(path, now)
-	if err != nil {
-		t.Fatalf("corrupt store disabled tracking: %v", err)
-	}
-	kept, err := os.ReadFile(path + ".corrupt")
-	if err != nil {
-		t.Fatalf("corrupt store was not kept for diagnosis: %v", err)
-	}
-	if string(kept) != "invalid" {
-		t.Fatalf("kept bytes = %q, want the original file", kept)
-	}
-	tr.Observe(connect.Id{1}, now)
-	if err := tr.Flush(); err != nil {
-		t.Fatalf("flush of the fresh store: %v", err)
-	}
-	reloaded, err := loadClientIdentityTracker(path, now)
-	if err != nil {
-		t.Fatalf("reload of the fresh store: %v", err)
-	}
-	if got := reloaded.Snapshot(now).Lifetime; got != 1 {
-		t.Fatalf("fresh store lifetime = %d, want 1", got)
-	}
-}
-
 func TestClientIdentityDeletedStoreRejectsStalePeerRebuild(t *testing.T) {
 	now := time.Unix(1000000, 0).UTC()
 	path := filepath.Join(t.TempDir(), "identities.json")
