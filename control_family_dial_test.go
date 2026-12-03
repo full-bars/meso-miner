@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -1082,5 +1083,236 @@ func TestFamilyFallbackDoesNotBoundACallerWithNoRoomForTwoAttempts(t *testing.T)
 	}
 	if got := controlFamilyDemotedFamily(); got != 0 {
 		t.Fatalf("ipv%d was demoted by the caller's own budget expiring", got)
+	}
+}
+
+// A dial through a SOCKS proxy observes the hop to the proxy, so the family of
+// the connection is the proxy's, not the destination's. A stalled handshake
+// there must neither demote a family nor retry.
+func TestProxyDialDoesNotDemoteOrRetry(t *testing.T) {
+	restore := swapControlFamilyProbe(func(int) bool { return true })
+	defer restore()
+	controlFamilyClear()
+	defer controlFamilyClear()
+
+	settings := DefaultConnectSettings()
+	settings.ProxySettings = &ProxySettings{Index: 0, Network: "tcp", Address: "127.0.0.1:1080"}
+
+	attempts := 0
+	dial := func(ctx context.Context, network string, addr string) (net.Conn, error) {
+		attempts += 1
+		return &stubConn{remote: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 443}}, nil
+	}
+	handshake := func(ctx context.Context, conn net.Conn) (net.Conn, error) {
+		return nil, &timeoutError{}
+	}
+
+	if _, err := dialControlTlsWithFamilyFallback(
+		context.Background(), settings, "tcp", "api.example:443", dial, handshake,
+	); err == nil {
+		t.Fatal("expected the handshake failure")
+	}
+	if attempts != 1 {
+		t.Fatalf("dialed %d times through the proxy, want 1 (no family retry)", attempts)
+	}
+	for _, family := range []int{4, 6} {
+		if until := controlFamilyDemotedUntil(family); !until.IsZero() {
+			t.Fatalf("a proxied handshake demoted family %d until %s", family, until)
+		}
+	}
+}
+
+// A failed SOCKS hop is the proxy's failure, not this host's route.
+func TestProxyDialFailureDoesNotRedial(t *testing.T) {
+	restore := swapControlFamilyProbe(func(int) bool { return true })
+	defer restore()
+	controlFamilyClear()
+	defer controlFamilyClear()
+
+	settings := DefaultConnectSettings()
+	settings.ProxySettings = &ProxySettings{Index: 0, Network: "tcp", Address: "127.0.0.1:1080"}
+
+	attempts := 0
+	dial := func(ctx context.Context, network string, addr string) (net.Conn, error) {
+		attempts += 1
+		return nil, &timeoutError{}
+	}
+	handshake := func(ctx context.Context, conn net.Conn) (net.Conn, error) {
+		return conn, nil
+	}
+
+	if _, err := dialControlTlsWithFamilyFallback(
+		context.Background(), settings, "tcp", "api.example:443", dial, handshake,
+	); err == nil {
+		t.Fatal("expected the proxy failure")
+	}
+	if attempts != 1 {
+		t.Fatalf("dialed %d times after a proxy failure, want 1", attempts)
+	}
+}
+
+// While IPv6 is demoted, the lookup narrows to A records. A name that publishes
+// AAAA alone comes back "no such host", which is not a path failure -- so
+// nothing cleared the demotion and the name stayed unreachable for as long as
+// the demotion lasted. That one failure IS the narrowing's: the demoted
+// family's own records prove it.
+func TestFamilyFallbackUndoesADemotionOnANameTheNarrowedFamilyCannotResolve(t *testing.T) {
+	restore := swapControlFamilyProbe(func(int) bool { return true })
+	defer restore()
+	controlFamilyClear()
+	defer controlFamilyClear()
+	SetControlIpFamilyPolicy(IpFamilyAuto)
+
+	if !controlFamilyDemote(6) {
+		t.Fatal("expected the demotion to take")
+	}
+	if got, _ := controlDialNetwork("tcp", "v6only.example:443"); got != "tcp4" {
+		t.Fatalf("precondition: controlDialNetwork = %q, want tcp4", got)
+	}
+
+	var mutex sync.Mutex
+	var dialed []string
+	dial := func(ctx context.Context, network string, addr string) (net.Conn, error) {
+		resolved, err := controlDialNetwork(network, addr)
+		if err != nil {
+			return nil, err
+		}
+		mutex.Lock()
+		dialed = append(dialed, resolved)
+		mutex.Unlock()
+		if resolved == "tcp4" {
+			// the v4-only lookup finds no record for a v6-only name
+			return nil, &net.DNSError{
+				Err: "no such host", Name: "v6only.example", IsNotFound: true,
+			}
+		}
+		return &stubConn{remote: &net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 443}}, nil
+	}
+	handshake := func(ctx context.Context, conn net.Conn) (net.Conn, error) {
+		return conn, nil
+	}
+
+	var lookedUp []string
+	restoreLookup := swapControlFamilyNameLookup(func(
+		ctx context.Context,
+		resolver *net.Resolver,
+		network string,
+		host string,
+	) ([]netip.Addr, error) {
+		lookedUp = append(lookedUp, network+" "+host)
+		return []netip.Addr{netip.MustParseAddr("2001:db8::1")}, nil
+	})
+	defer restoreLookup()
+
+	conn, err := dialControlTlsWithFamilyFallback(
+		context.Background(), DefaultConnectSettings(), "tcp", "v6only.example:443", dial, handshake)
+	if err != nil {
+		t.Fatalf("%v -- the demotion held a v6-only name unreachable and nothing undid it", err)
+	}
+	if got := connFamily(conn); got != 6 {
+		t.Fatalf("returned an IPv%d connection, want IPv6", got)
+	}
+	mutex.Lock()
+	dialedCopy := append([]string{}, dialed...)
+	mutex.Unlock()
+	if len(dialedCopy) != 2 || dialedCopy[0] != "tcp4" || dialedCopy[1] != "tcp" {
+		t.Fatalf("dialed %v, want [tcp4 tcp] -- the redial must be family-agnostic "+
+			"so happy eyeballs runs again", dialedCopy)
+	}
+	if len(lookedUp) != 1 || lookedUp[0] != "ip6 v6only.example" {
+		t.Fatalf("looked up %v, want exactly the demoted family's records for the name", lookedUp)
+	}
+	if got := controlFamilyDemotedFamily(); got != 0 {
+		t.Fatalf("ipv%d is still demoted after it could not resolve a name it alone can serve", got)
+	}
+}
+
+// The demotion stands unless the narrowing is what lost the name. A name that
+// does not exist anywhere, a resolver that cannot answer, and a lookup that
+// timed out are all ordinary DNS failures.
+func TestFamilyFallbackKeepsADemotionTheNarrowingDidNotCause(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		dialErr  error
+		lookup   controlFamilyNameLookup
+		lookedUp bool
+	}{
+		{
+			name: "the name does not resolve in the demoted family either",
+			dialErr: &net.DNSError{
+				Err: "no such host", Name: "missing.example", IsNotFound: true,
+			},
+			lookup: func(ctx context.Context, resolver *net.Resolver, network string, host string) ([]netip.Addr, error) {
+				return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+			},
+			lookedUp: true,
+		},
+		{
+			name: "the resolver cannot answer the confirmation",
+			dialErr: &net.DNSError{
+				Err: "no such host", Name: "missing.example", IsNotFound: true,
+			},
+			lookup: func(ctx context.Context, resolver *net.Resolver, network string, host string) ([]netip.Addr, error) {
+				return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+			},
+			lookedUp: true,
+		},
+		{
+			name: "the lookup timed out rather than finding nothing",
+			dialErr: &net.DNSError{
+				Err: "i/o timeout", Name: "missing.example", IsTimeout: true,
+			},
+			lookup: func(ctx context.Context, resolver *net.Resolver, network string, host string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("2001:db8::1")}, nil
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			restore := swapControlFamilyProbe(func(int) bool { return true })
+			defer restore()
+			controlFamilyClear()
+			defer controlFamilyClear()
+			SetControlIpFamilyPolicy(IpFamilyAuto)
+
+			if !controlFamilyDemote(6) {
+				t.Fatal("expected the demotion to take")
+			}
+
+			attempts := 0
+			dial := func(ctx context.Context, network string, addr string) (net.Conn, error) {
+				attempts += 1
+				return nil, test.dialErr
+			}
+			handshake := func(ctx context.Context, conn net.Conn) (net.Conn, error) {
+				return conn, nil
+			}
+
+			var lookedUp []string
+			restoreLookup := swapControlFamilyNameLookup(func(
+				ctx context.Context,
+				resolver *net.Resolver,
+				network string,
+				host string,
+			) ([]netip.Addr, error) {
+				lookedUp = append(lookedUp, network+" "+host)
+				return test.lookup(ctx, resolver, network, host)
+			})
+			defer restoreLookup()
+
+			_, err := dialControlTlsWithFamilyFallback(
+				context.Background(), DefaultConnectSettings(), "tcp", "missing.example:443", dial, handshake)
+			if err == nil {
+				t.Fatal("expected the original error")
+			}
+			if attempts != 1 {
+				t.Fatalf("dialed %d times, want 1 -- only a narrowing-caused failure may retry", attempts)
+			}
+			if test.lookedUp != (0 < len(lookedUp)) {
+				t.Fatalf("looked up %v, want lookedUp=%t", lookedUp, test.lookedUp)
+			}
+			if got := controlFamilyDemotedFamily(); got != 6 {
+				t.Fatalf("the ipv6 demotion was cleared by a dns failure the narrowing did not cause")
+			}
+		})
 	}
 }
