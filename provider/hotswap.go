@@ -321,8 +321,13 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		// so this is what carries the parent's final entries forward.
 		forceAuditPersist()
 		flushClientIdentities()
-		isHotSwapDraining.Store(false)
 		cancel()
+		// Prevent a reload already in flight from launching a worker after the
+		// final worker wait has begun.
+		if reloader := activeProxyReloader.Load(); reloader != nil {
+			reloader.stop()
+			reloader.quiesce()
+		}
 		// Workers still add bytes while they stop, so the final sample waits
 		// for them.
 		if !waitForProviderWorkers(hotswapWorkersWait) {
@@ -331,6 +336,7 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		// The parent exits through os.Exit, so let the collector and client
 		// tracker take their final samples and persist them before terminating.
 		flushLifetimeAndClientsOnExit(5 * time.Second)
+		isHotSwapDraining.Store(false)
 		if candidateDied {
 			// The candidate already holds MainPID/traffic ownership; it died before
 			// taking over, so no process is left serving. Exit non-zero so systemd

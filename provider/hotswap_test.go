@@ -1391,12 +1391,14 @@ func TestHotSwapParentPID1ExecveSamplesLifetimeBeforeFlush(t *testing.T) {
 	var execBill, execMoved uint64
 	var execClients int
 	var ctxErrAtExec error
+	var reloadErr error
 	execInPlaceFunc = func(exe string, args []string, env []string) error {
 		ctxErrAtExec = ctx.Err()
 		execBill, execMoved = loadLifetimeMetrics(lp).TrafficTotals()
 		reloaded, rerr := loadClientIdentityTracker(clientPath, now)
 		if rerr != nil {
-			return rerr
+			reloadErr = rerr
+			return nil
 		}
 		execClients = reloaded.Snapshot(now.Add(5 * time.Second)).Lifetime
 		return nil
@@ -1423,5 +1425,8 @@ func TestHotSwapParentPID1ExecveSamplesLifetimeBeforeFlush(t *testing.T) {
 	}
 	if execClients != 1 {
 		t.Fatalf("client identities at exec = %d, want 1", execClients)
+	}
+	if reloadErr != nil {
+		t.Fatalf("client identity reload at exec: %v", reloadErr)
 	}
 }

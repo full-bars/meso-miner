@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/urnetwork/connect"
+	"github.com/urnetwork/connect/internal/durablesync"
 )
 
 // clientIdentityTracker counts distinct NAT source IDs observed during NAT traffic.
@@ -85,7 +86,11 @@ type clientIdentityTracker struct {
 	lastFlush    time.Time
 	lastDiskHash [32]byte
 	hasDiskHash  bool
-	hashBuf      [32 * 1024]byte
+	// syncUncertain marks a write whose rename committed but whose directory
+	// sync failed, so the next flush retries the sync instead of treating the
+	// bytes as durable.
+	syncUncertain bool
+	hashBuf       [32 * 1024]byte
 }
 
 type clientIdentityCacheEntry struct {
@@ -320,10 +325,19 @@ func idCacheShardIndex(id connect.Id) byte {
 func (t *clientIdentityTracker) Observe(id connect.Id, at time.Time) {
 	atNano := at.UnixNano()
 	epoch := t.epoch.Load()
+	if hook := clientIdentityObserveEpochLoaded; hook != nil {
+		hook()
+	}
 	idShard := &t.shards[idCacheShardIndex(id)]
 
 	var evicted []clientIdentityPending
 	idShard.keysMu.Lock()
+	// A reset can publish a new epoch between the load above and this lock. An
+	// entry written under the epoch the reset is already dropping would replace
+	// the one a newer observation recorded, so accept the epoch as of the lock.
+	if current := t.epoch.Load(); current != epoch {
+		epoch = current
+	}
 	entry, ok := idShard.keys[id]
 	if ok && entry.epoch == epoch {
 		if atNano <= entry.latestNano {
@@ -589,6 +603,13 @@ func (t *clientIdentityTracker) Reset(now time.Time) error {
 		if err != nil {
 			return err
 		}
+		// A peer that quarantined a corrupt store rebuilt it under a new salt.
+		// Clearing and rewriting that file here would report success and then
+		// leave every later flush rejected by the salt check, so refuse before
+		// touching it: this process holds an identity the new store cannot key.
+		if disk.saltHex != t.saltHex {
+			return fmt.Errorf("client identity store salt changed")
+		}
 		g, genErr := readClientIdentityGeneration(t.path)
 		if genErr != nil && !os.IsNotExist(genErr) {
 			return genErr
@@ -603,6 +624,23 @@ func (t *clientIdentityTracker) Reset(now time.Time) error {
 		clear(disk.clients)
 		hash, err := writeClientIdentityParsed(t.path, disk)
 		if err != nil {
+			// The generation sidecar is already durable. Finish the in-memory
+			// reset so staged observations survive and the next flush can rebuild
+			// the data file under the published generation.
+			t.sinceUnixNano.Store(nowNano)
+			t.resetVersion.Store(nextResetVersion)
+			t.startShardEpoch(next)
+			t.generation.Add(1)
+			t.published.Store(nil)
+			// The rename committed the cleared store; only its directory entry
+			// is unflushed. Arm the sync retry the same way a flush does, or the
+			// next flush finds no delta to merge and calls the bytes durable.
+			var syncErr *clientIdentityDirectorySyncError
+			if errors.As(err, &syncErr) {
+				t.lastDiskHash = hash
+				t.hasDiskHash = true
+				t.syncUncertain = true
+			}
 			return err
 		}
 		t.lastDiskHash = hash
@@ -716,11 +754,25 @@ func (t *clientIdentityTracker) reconcileFromDiskLocked() error {
 // once the flush is about to block on that lock.
 var clientIdentityStoreLockAttempt func()
 
+// clientIdentityObserveEpochLoaded, when set, runs in Observe after the accepted
+// epoch is read and before the shard cache lock is taken. Tests use it to
+// publish a reset in that window.
+var clientIdentityObserveEpochLoaded func()
+
 func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	return t.syncIdentityLocked(now, true)
 }
 
 func (t *clientIdentityTracker) syncIdentityLocked(now time.Time, flush bool) (bool, error) {
+	// A previous write renamed the store but could not flush the directory.
+	// Nothing else would retry that: the bytes are already on disk, so no delta
+	// is left to merge and the hash fast path would report success.
+	if t.syncUncertain {
+		if err := clientIdentitySyncDir(filepath.Dir(t.path)); err != nil {
+			return false, err
+		}
+		t.syncUncertain = false
+	}
 	var deltas map[[32]byte]int64
 	if flush {
 		deltas = t.collectDirty()
@@ -824,10 +876,18 @@ func (t *clientIdentityTracker) syncIdentityLocked(now time.Time, flush bool) (b
 			diskModified = true
 		}
 	}
+	var writeErr error
 	if diskModified {
-		diskHash, err = writeClientIdentityParsed(t.path, disk)
-		if err != nil {
-			return false, err
+		diskHash, writeErr = writeClientIdentityParsed(t.path, disk)
+		var syncErr *clientIdentityDirectorySyncError
+		if writeErr != nil && !errors.As(writeErr, &syncErr) {
+			return false, writeErr
+		}
+		if syncErr != nil {
+			// The rename committed these entries; only the directory entry is
+			// unflushed. Remember it so the next flush retries the sync rather
+			// than finding nothing new to merge and calling it durable.
+			t.syncUncertain = true
 		}
 	}
 	t.lastDiskHash = diskHash
@@ -840,7 +900,7 @@ func (t *clientIdentityTracker) syncIdentityLocked(now time.Time, flush bool) (b
 	if peerChanged {
 		t.reconcileShardsLocked(disk, resetAdvanced)
 	}
-	return diskModified, nil
+	return diskModified, writeErr
 }
 
 func (t *clientIdentityTracker) reconcileShardsLocked(disk parsedClientIdentityData, resetAdvanced bool) {
@@ -949,16 +1009,22 @@ func writeClientIdentityBytes(path string, b []byte) ([32]byte, error) {
 		return [32]byte{}, err
 	}
 	if err = clientIdentitySyncDir(dir); err != nil {
-		return [32]byte{}, err
+		return sha256.Sum256(b), &clientIdentityDirectorySyncError{err}
 	}
 	return sha256.Sum256(b), nil
 }
 
+// clientIdentityDirectorySyncError marks a write whose rename committed but
+// whose directory sync failed. The file is readable; only its directory entry
+// may not be durable, so the flush retries just the sync instead of the write.
+type clientIdentityDirectorySyncError struct{ err error }
+
+func (e *clientIdentityDirectorySyncError) Error() string { return e.err.Error() }
+func (e *clientIdentityDirectorySyncError) Unwrap() error { return e.err }
+
+// clientIdentitySyncDir flushes the directory entry after a rename. It defers
+// to durablesync so the missing directory flush on Windows is absorbed while
+// real I/O failures still surface. The var stays overridable for tests.
 var clientIdentitySyncDir = func(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return durablesync.SyncDir(dir)
 }

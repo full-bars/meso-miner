@@ -35,6 +35,8 @@ func TestNATClientObserver(t *testing.T) {
 func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	var recorded int
 	var mu sync.Mutex
 	var once sync.Once
@@ -47,9 +49,7 @@ func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 		recorded++
 		mu.Unlock()
 	})
-	defer SetNATClientObserver(nil)
-	var releaseOnce sync.Once
-	defer releaseOnce.Do(func() { close(release) })
+	defer func() { unblock(); SetNATClientObserver(nil) }()
 
 	bw := &ProxyBandwidth{}
 	path := TransferPath{SourceId: Id{9}}
@@ -57,8 +57,8 @@ func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 	go bw.AddSession(path, at)
 	select {
 	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("observer did not enter")
+	case <-time.After(5 * time.Second):
+		t.Fatal("observer callback never entered")
 	}
 
 	cleared := make(chan struct{})
@@ -73,7 +73,7 @@ func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 	case <-time.After(30 * time.Millisecond):
 	}
 
-	releaseOnce.Do(func() { close(release) })
+	unblock()
 	select {
 	case <-cleared:
 	case <-time.After(time.Second):
