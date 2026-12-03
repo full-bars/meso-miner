@@ -1577,7 +1577,7 @@ func startLifetimeCollector(ctx context.Context) {
 	lifetimeCollectorMu.Unlock()
 	go connect.HandleError(func() {
 		defer colCancel()
-		runLifetimeCollectorWithDone(colCtx, nil, nil, done)
+		runLifetimeCollectorWithDone(colCtx, nil, nil, nil, done)
 	})
 }
 
@@ -1593,10 +1593,15 @@ func runLifetimeCollectorWithClock(ctx context.Context, ticks <-chan time.Time, 
 	lifetimeCollectorDone = done
 	lifetimeCollectorCancel = colCancel
 	lifetimeCollectorMu.Unlock()
-	runLifetimeCollectorWithDone(colCtx, ticks, nowFn, done)
+	runLifetimeCollectorWithDone(colCtx, ticks, nil, nowFn, done)
 }
 
-func runLifetimeCollectorWithDone(ctx context.Context, ticks <-chan time.Time, nowFn func() time.Time, done chan struct{}) {
+// lifetimeEpochSyncInterval bounds how long this process can miss a traffic
+// reset made by another one. What it moved in that time cannot be split at the
+// reset and is discarded, so this is shorter than the sample interval.
+const lifetimeEpochSyncInterval = time.Second
+
+func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan time.Time, nowFn func() time.Time, done chan struct{}) {
 	defer close(done)
 	if nowFn == nil {
 		nowFn = time.Now
@@ -1628,6 +1633,9 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks <-chan time.Time, n
 		ticker = time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		ticks = ticker.C
+		syncTicker := time.NewTicker(lifetimeEpochSyncInterval)
+		defer syncTicker.Stop()
+		syncTicks = syncTicker.C
 	}
 	for {
 		stopping := false
@@ -1635,6 +1643,11 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks <-chan time.Time, n
 		case <-ctx.Done():
 			stopping = true
 		case <-ticks:
+		case <-syncTicks:
+			lifetimeStore.trafficMu.Lock()
+			lifetimeStore.syncTrafficEpoch()
+			lifetimeStore.trafficMu.Unlock()
+			continue
 		}
 
 		now := nowFn()

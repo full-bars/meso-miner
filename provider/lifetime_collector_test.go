@@ -466,3 +466,37 @@ func TestHotswapDrainFlushesLifetimeAndClients(t *testing.T) {
 		t.Fatalf("client store after hotswap drain: lifetime=%d, want 1", got)
 	}
 }
+
+func TestLifetimeCollectorKeepsTrafficAfterNoticingPeerReset(t *testing.T) {
+	_, _, lp := setupLifetimeCollectorTest(t)
+	old := lifetimeStore
+	lifetimeStore = loadLifetimeMetrics(lp)
+	t.Cleanup(func() { lifetimeStore = old })
+	connect.RegisterProxy(77001, "10.9.9.9:1080", "10.9.9.9:1080")
+	bw := connect.RegisterProxyBandwidth(77001)
+	defer connect.UnregisterProxy(77001)
+
+	ticks, syncTicks := make(chan time.Time), make(chan time.Time)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go runLifetimeCollectorWithDone(ctx, ticks, syncTicks, nil, done)
+	defer func() { cancel(); <-done }()
+	// The second send returns only after the first sync has finished.
+	syncNow := func() { syncTicks <- time.Now(); syncTicks <- time.Now() }
+	syncNow()
+
+	bw.TotalRx.Add(100)
+	if err := loadLifetimeMetrics(lp).ResetTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	syncNow()
+	// Moved after the reset was noticed and before the next sample.
+	bw.TotalRx.Add(500)
+	ticks <- time.Now()
+	cancel()
+	<-done
+
+	if _, moved := loadLifetimeMetrics(lp).TrafficTotals(); moved != 500 {
+		t.Fatalf("moved after peer reset = %d, want 500", moved)
+	}
+}
