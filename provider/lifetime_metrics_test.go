@@ -313,6 +313,14 @@ func TestLifetimeMetrics_CorruptOrMissingFileKeepsMemoryTotals(t *testing.T) {
 			},
 		},
 		{
+			name: "null",
+			lose: func(t *testing.T, p string) {
+				if err := os.WriteFile(p, []byte("null"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
 			name: "deleted",
 			lose: func(t *testing.T, p string) {
 				if err := os.Remove(p); err != nil {

@@ -93,11 +93,12 @@ func readLifetimeMetricsFile(path string) (persisted persistedLifetimeMetrics, h
 		}
 		return persistedLifetimeMetrics{}, [32]byte{}, false, err
 	}
-	if json.Unmarshal(data, &persisted) != nil {
+	var decoded *persistedLifetimeMetrics
+	if json.Unmarshal(data, &decoded) != nil || decoded == nil {
 		// Corrupt JSON is treated as absent so the store recovers on next flush.
 		return persistedLifetimeMetrics{}, [32]byte{}, false, nil
 	}
-	return persisted, sha256.Sum256(data), true, nil
+	return *decoded, sha256.Sum256(data), true, nil
 }
 
 func writeLifetimeMetricsFile(path string, blob []byte) ([32]byte, error) {
