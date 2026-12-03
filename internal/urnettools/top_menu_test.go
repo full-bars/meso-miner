@@ -91,6 +91,20 @@ func resetSocketMock(t *testing.T, sockPath string) <-chan controlRequest {
 	return got
 }
 
+func TestTopCtrlCQuitsDuringResetConfirmation(t *testing.T) {
+	m, _ := menuModel(t)
+	pressKey(m, 'm')
+	m.menuSel = topMenuResetLifetime
+	pressSpecial(m, tcellui.KeyEnter)
+	if !m.resetLifetimeConfirm {
+		t.Fatal("reset should require confirmation")
+	}
+	// Ctrl-C must reach the quit branch, not the confirmation-cancel guard.
+	if eff := pressSpecial(m, tcellui.KeyCtrlC); eff != topQuit || !m.quit {
+		t.Fatalf("Ctrl-C during confirmation must quit: eff=%v quit=%v", eff, m.quit)
+	}
+}
+
 func TestTopResetRowsSendGuardedRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name              string

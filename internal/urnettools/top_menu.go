@@ -75,14 +75,17 @@ func (m *topModel) menuHandle(ev tcellui.Event) (consumed bool) {
 		}
 		return true
 	case tcellui.EventKey:
+		// Ctrl-C quits even while a reset waits for confirmation: the guard
+		// below would otherwise swallow it as a cancellation.
+		if ev.Key == tcellui.KeyCtrlC {
+			return false
+		}
 		if m.resetLifetimeConfirm {
 			m.resetLifetimeConfirm = false
 			m.menuNote = "reset cancelled"
 			return true
 		}
 		switch ev.Key {
-		case tcellui.KeyCtrlC:
-			return false
 		case tcellui.KeyEsc:
 			m.menu = false
 		case tcellui.KeyUp, tcellui.KeyBacktab:
