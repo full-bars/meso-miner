@@ -208,9 +208,27 @@ func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
 	if m.snap != nil {
 		_, _, hasReason = m.snap.whyRow()
 	}
+	// On a short screen Now gives up spare rows so that Resources shows every
+	// figure. It never shrinks below what it must draw: its fixed rows, the
+	// restart banner and the state reason. The optional rows below only take
+	// what is left after both.
+	fitNow := func(rows int) int {
+		need := 6 // current, 1m, 5m, clients, sessions, pressure
+		if m.hasTraffic() {
+			need = 11
+		}
+		if hasReason {
+			_, text, _ := m.snap.whyRow()
+			need += 1 + len(wrapText(text, max(0, cols[1].W-2), 2, th.ASCII))
+		} else if m.snap != nil && m.snap.RestartPending {
+			need++
+		}
+		return max(min(rows, cols[1].H-resRows), min(rows, need+2))
+	}
+	nowRows = fitNow(nowRows)
 	lifetimeRows := 0
 	if m.hasTraffic() {
-		nowRows = topNowRowsTraffic
+		nowRows = fitNow(topNowRowsTraffic)
 		if m.snap.Traffic.LifetimeBillableBytes != nil {
 			lifetimeRows++
 		}

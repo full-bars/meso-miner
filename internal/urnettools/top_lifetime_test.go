@@ -47,6 +47,7 @@ func TestTopLifetimeTotalsKeepResourcesOnShortScreen(t *testing.T) {
 	snap.Traffic.LifetimeBillableBytes = u64ptr(300 << 30)
 	snap.Traffic.LifetimeTotalBytes = u64ptr(500 << 30)
 	snap.UniqueClients = &SnapshotUniqueClients{Lifetime: 134, Hour: 7, Day: 22}
+	snap.Resources.Goroutines = 0 // three Resources rows leave room for uniq
 	m.apply(0, snap, nil)
 	got, _ := showOnSim(t, m, 80, 24)
 	for _, want := range []string{" lifetime 300.0 GiB", " lifetime 500.0 GiB", "uniq      134 (7/22)", "Resources", "heap", "fds", "rss"} {
@@ -160,4 +161,42 @@ func TestTopNowStateReasonVisibleWithLifetimeAndUniqueClients(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestTopFourResourceRowsFitAt80x24(t *testing.T) {
+	short := "all proxies down"
+	long := "all proxies down and no route answered"
+	for _, tc := range []struct {
+		name    string
+		reason  string
+		restart bool
+		want    []string
+	}{
+		{"lifetime totals", "", false, []string{" lifetime 300.0 GiB", " lifetime 500.0 GiB", "gor   42"}},
+		{"restart pending", "", true, []string{"RESTART PENDING", "gor   42"}},
+		{"one line reason", short, false, []string{short, "gor   42"}},
+		// Too much for one screen: the Now panel keeps the whole reason.
+		{"two line reason", long, true, []string{"RESTART PENDING", "route answered", "heap", "fds", "rss"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestModel(tui.DefaultTheme(), topProviders(1), &fakeClock{t: topBase})
+			snap := topFlowing(t)
+			snap.Resources.Goroutines = 42
+			snap.RestartPending = tc.restart
+			if tc.reason != "" {
+				snap.State = "degraded"
+				snap.StateReason = &tc.reason
+			}
+			snap.Traffic.LifetimeBillableBytes = u64ptr(300 << 30)
+			snap.Traffic.LifetimeTotalBytes = u64ptr(500 << 30)
+			snap.UniqueClients = &SnapshotUniqueClients{Lifetime: 134, Hour: 7, Day: 22}
+			m.apply(0, snap, nil)
+			got, _ := showOnSim(t, m, 80, 24)
+			for _, want := range append(tc.want, "pressure") {
+				if !strings.Contains(got, want) {
+					t.Errorf("80x24 missing %q:\n%s", want, got)
+				}
+			}
+		})
+	}
 }
