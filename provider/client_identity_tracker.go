@@ -180,6 +180,46 @@ func readClientIdentityFile(path string) (parsedClientIdentityData, [32]byte, er
 	return parsed, sha256.Sum256(b), nil
 }
 
+// The sidecar is written before the store on reset. A newer sidecar invalidates
+// every entry in an older store, including after an interrupted reset.
+type clientIdentityGeneration struct {
+	ResetVersion uint64    `json:"reset_version"`
+	Since        time.Time `json:"since"`
+}
+
+func readClientIdentityGeneration(path string) (clientIdentityGeneration, error) {
+	b, err := os.ReadFile(path + ".generation")
+	if err != nil {
+		return clientIdentityGeneration{}, err
+	}
+	var g clientIdentityGeneration
+	if err = json.Unmarshal(b, &g); err != nil {
+		return g, err
+	}
+	if g.ResetVersion == 0 || g.Since.IsZero() {
+		return g, fmt.Errorf("invalid client identity generation")
+	}
+	return g, nil
+}
+
+func applyClientIdentityGeneration(d *parsedClientIdentityData, g clientIdentityGeneration) bool {
+	if g.ResetVersion > d.resetVersion {
+		d.resetVersion, d.since = g.ResetVersion, g.Since.UTC()
+		clear(d.clients)
+		return true
+	}
+	return false
+}
+
+func writeClientIdentityGeneration(path string, g clientIdentityGeneration) error {
+	b, err := json.Marshal(g)
+	if err != nil {
+		return err
+	}
+	_, err = writeClientIdentityBytes(path+".generation", b)
+	return err
+}
+
 func loadClientIdentityTracker(path string, now time.Time) (*clientIdentityTracker, error) {
 	t := &clientIdentityTracker{
 		path:       path,
@@ -202,12 +242,42 @@ func loadClientIdentityTracker(path string, now time.Time) (*clientIdentityTrack
 		return nil, err
 	}
 	defer unlock()
+	g, generationErr := readClientIdentityGeneration(path)
+	if generationErr != nil && !os.IsNotExist(generationErr) {
+		return nil, generationErr
+	}
 	parsed, hash, err := readClientIdentityFile(path)
 	if os.IsNotExist(err) {
 		parsed, err = freshClientIdentityData(now)
 		if err == nil {
+			if generationErr == nil {
+				applyClientIdentityGeneration(&parsed, g)
+			}
 			hash, err = writeClientIdentityParsed(path, parsed)
 		}
+	} else if err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			// A real read failure (permissions, I/O) is not corruption: moving
+			// the file aside would lose data that is still there.
+			return nil, err
+		}
+		// A corrupt store must not switch tracking off until the next
+		// restart. Keep the bytes for diagnosis, say so once, and start over.
+		corruptPath := path + ".corrupt"
+		if renameErr := os.Rename(path, corruptPath); renameErr != nil {
+			return nil, err
+		}
+		tlog("[clients] client identity store was corrupt; moved it to %s and started fresh\n", corruptPath)
+		parsed, err = freshClientIdentityData(now)
+		if err == nil {
+			if generationErr == nil {
+				applyClientIdentityGeneration(&parsed, g)
+			}
+			hash, err = writeClientIdentityParsed(path, parsed)
+		}
+	} else if generationErr == nil && applyClientIdentityGeneration(&parsed, g) {
+		hash, err = writeClientIdentityParsed(path, parsed)
 	}
 	if err != nil {
 		return nil, err
@@ -518,7 +588,14 @@ func (t *clientIdentityTracker) Reset(now time.Time) error {
 		if err != nil {
 			return err
 		}
-		nextResetVersion = max(disk.resetVersion, t.resetVersion.Load()) + 1
+		g, genErr := readClientIdentityGeneration(t.path)
+		if genErr != nil && !os.IsNotExist(genErr) {
+			return genErr
+		}
+		nextResetVersion = max(disk.resetVersion, t.resetVersion.Load(), g.ResetVersion) + 1
+		if err := writeClientIdentityGeneration(t.path, clientIdentityGeneration{ResetVersion: nextResetVersion, Since: nowUTC}); err != nil {
+			return err
+		}
 		disk.since = nowUTC
 		disk.resetVersion = nextResetVersion
 		// Everything already committed predates this reset.
@@ -599,19 +676,6 @@ func (t *clientIdentityTracker) MaybeFlush(now time.Time) (bool, error) {
 	}
 	due := t.flushEvery <= 0 || t.lastFlush.IsZero() || now.Sub(t.lastFlush) >= t.flushEvery
 	if !due {
-		if t.hasDiskHash {
-			diskHash, err := hashClientIdentityFile(t.path, t.hashBuf[:])
-			if err != nil {
-				if os.IsNotExist(err) {
-					// Handle deletion under the store lock.
-					return t.flushLocked(now)
-				}
-				return false, err
-			}
-			if diskHash == t.lastDiskHash {
-				return false, nil
-			}
-		}
 		return false, t.reconcileFromDiskLocked()
 	}
 	return t.flushLocked(now)
@@ -642,39 +706,8 @@ func compareClientResetGeneration(localVer, diskVer uint64, localSinceNano, disk
 }
 
 func (t *clientIdentityTracker) reconcileFromDiskLocked() error {
-	localSinceNano := t.sinceUnixNano.Load()
-	localResetVersion := t.resetVersion.Load()
-
-	unlock, err := acquirePendingOverridesLock(t.path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
-	raw, err := os.ReadFile(t.path)
-	if err != nil {
-		return err
-	}
-	diskHash := sha256.Sum256(raw)
-	if t.hasDiskHash && diskHash == t.lastDiskHash {
-		return nil
-	}
-	disk, err := parseClientIdentityBytes(raw)
-	if err != nil {
-		return err
-	}
-	if disk.saltHex != t.saltHex {
-		return fmt.Errorf("client identity store salt changed")
-	}
-	diskSinceNano := disk.since.UnixNano()
-	resetAdvanced, err := compareClientResetGeneration(localResetVersion, disk.resetVersion, localSinceNano, diskSinceNano)
-	if err != nil {
-		return err
-	}
-	t.lastDiskHash = diskHash
-	t.hasDiskHash = true
-	t.reconcileShardsLocked(disk, resetAdvanced)
-	return nil
+	_, err := t.syncIdentityLocked(time.Now(), false)
+	return err
 }
 
 // clientIdentityStoreLockAttempt, when set, runs just before a flush takes the
@@ -683,14 +716,32 @@ func (t *clientIdentityTracker) reconcileFromDiskLocked() error {
 var clientIdentityStoreLockAttempt func()
 
 func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
-	deltas := t.collectDirty()
+	return t.syncIdentityLocked(now, true)
+}
+
+func (t *clientIdentityTracker) syncIdentityLocked(now time.Time, flush bool) (bool, error) {
+	var deltas map[[32]byte]int64
+	if flush {
+		deltas = t.collectDirty()
+	}
 	localSinceNano := t.sinceUnixNano.Load()
 	localResetVersion := t.resetVersion.Load()
+
+	// Avoid parsing the lifetime set on every polling interval when neither
+	// the store nor the reset marker has changed.
 	if len(deltas) == 0 && t.hasDiskHash {
-		diskHash, err := hashClientIdentityFile(t.path, t.hashBuf[:])
-		if err == nil && diskHash == t.lastDiskHash {
-			t.lastFlush = now
-			return false, nil
+		g, err := readClientIdentityGeneration(t.path)
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		if g.ResetVersion <= localResetVersion {
+			hash, hashErr := hashClientIdentityFile(t.path, t.hashBuf[:])
+			if hashErr == nil && hash == t.lastDiskHash {
+				if flush {
+					t.lastFlush = now
+				}
+				return false, nil
+			}
 		}
 	}
 
@@ -703,24 +754,56 @@ func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	}
 	defer unlock()
 
-	raw, err := os.ReadFile(t.path)
-	if os.IsNotExist(err) {
-		return false, fmt.Errorf("client identity store missing; cannot establish reset generation: %w", err)
+	g, genErr := readClientIdentityGeneration(t.path)
+	if genErr != nil && !os.IsNotExist(genErr) {
+		return false, genErr
 	}
-	if err != nil {
+	raw, err := os.ReadFile(t.path)
+	missing := os.IsNotExist(err)
+	if err != nil && !missing {
 		return false, err
 	}
-	diskHash := sha256.Sum256(raw)
-	peerChanged := !t.hasDiskHash || diskHash != t.lastDiskHash
-	if len(deltas) == 0 && !peerChanged {
-		t.lastFlush = now
-		return false, nil
+	var disk parsedClientIdentityData
+	var diskHash [32]byte
+	peerChanged := true
+	rebuild := missing
+	if !missing {
+		diskHash = sha256.Sum256(raw)
+		peerChanged = !t.hasDiskHash || diskHash != t.lastDiskHash
+		disk, err = parseClientIdentityBytes(raw)
+		if err != nil {
+			rebuild = true
+		}
+	}
+	if rebuild {
+		if genErr != nil {
+			return false, fmt.Errorf("client identity store unavailable; cannot establish reset generation: %w", genErr)
+		}
+		if _, err := compareClientResetGeneration(localResetVersion, g.ResetVersion, localSinceNano, g.Since.UnixNano()); err != nil {
+			return false, err
+		}
+		if !missing {
+			corruptPath := t.path + ".corrupt"
+			if err := os.Rename(t.path, corruptPath); err != nil {
+				return false, err
+			}
+			tlog("[clients] client identity store was corrupt; moved it to %s and rebuilt it\n", corruptPath)
+		}
+		disk = parsedClientIdentityData{salt: t.salt, saltHex: t.saltHex, since: g.Since.UTC(), resetVersion: g.ResetVersion, clients: make(map[[32]byte]int64)}
+		if g.ResetVersion == localResetVersion {
+			t.promotePendingCache()
+			for i := range t.shards {
+				shard := &t.shards[i]
+				shard.mu.Lock()
+				maps.Copy(disk.clients, shard.clients)
+				shard.mu.Unlock()
+			}
+		}
+	} else if genErr == nil && applyClientIdentityGeneration(&disk, g) {
+		peerChanged = true
+		rebuild = true
 	}
 
-	disk, err := parseClientIdentityBytes(raw)
-	if err != nil {
-		return false, err
-	}
 	if disk.saltHex != t.saltHex {
 		return false, fmt.Errorf("client identity store salt changed")
 	}
@@ -733,7 +816,7 @@ func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	if resetAdvanced {
 		clear(deltas)
 	}
-	diskModified := false
+	diskModified := rebuild
 	for digest, atNano := range deltas {
 		if prev, ok := disk.clients[digest]; !ok || atNano > prev {
 			disk.clients[digest] = atNano
@@ -748,7 +831,9 @@ func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	}
 	t.lastDiskHash = diskHash
 	t.hasDiskHash = true
-	t.lastFlush = now
+	if flush {
+		t.lastFlush = now
+	}
 	t.clearFlushedDirty(deltas)
 
 	if peerChanged {
@@ -833,7 +918,12 @@ func writeClientIdentityData(path string, data clientIdentityData) ([32]byte, er
 	if err != nil {
 		return [32]byte{}, err
 	}
+	return writeClientIdentityBytes(path, b)
+}
+
+func writeClientIdentityBytes(path string, b []byte) ([32]byte, error) {
 	dir := filepath.Dir(path)
+	var err error
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return [32]byte{}, err
 	}
