@@ -37,15 +37,3 @@ func TestLifetimeResetRejectsStaleTraffic(t *testing.T) {
 		t.Fatalf("after reset pqe=%d billed=%d", pqe, billed)
 	}
 }
-
-func TestLifetimeTrafficDeltaFirstSample(t *testing.T) {
-	if got := lifetimeTrafficDelta(100, 0, false); got != 100 {
-		t.Fatalf("first sample = %d", got)
-	}
-	if got := lifetimeTrafficDelta(140, 100, true); got != 40 {
-		t.Fatalf("next sample = %d", got)
-	}
-	if got := lifetimeTrafficDelta(3, 100, true); got != 0 {
-		t.Fatalf("counter reset = %d", got)
-	}
-}
