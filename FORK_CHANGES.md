@@ -4,7 +4,7 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Fork Based On**: urnetwork/connect v3.23  
 **Repository**: github.com/full-bars/meso-miner  
-**Latest published release**: v2026.11.20-1103478850-meso (see [release notes](releases/v2026.11.20-1103478850-meso.md))
+**Latest published release**: v2026.12.2-1114265350-meso (see [release notes](releases/v2026.12.2-1114265350-meso.md))
 
 
 ---
