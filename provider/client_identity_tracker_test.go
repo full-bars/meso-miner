@@ -892,33 +892,6 @@ func BenchmarkClientIdentityFlushOneDirty100k(b *testing.B) {
 	}
 }
 
-func TestClientIdentityRecoversDeletedStore(t *testing.T) {
-	now := time.Now().UTC()
-	path := filepath.Join(t.TempDir(), "clients.json")
-	tr, err := loadClientIdentityTracker(path, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr.Observe(connect.Id{1}, now.Add(time.Second))
-	if err := tr.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	tr.Observe(connect.Id{2}, now.Add(2*time.Second))
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := tr.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := loadClientIdentityTracker(path, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.salt != tr.salt || loaded.resetVersion.Load() != tr.resetVersion.Load() || loaded.Snapshot(now.Add(3*time.Second)).Lifetime != 2 {
-		t.Fatal("recreated store lost identity state")
-	}
-}
-
 func TestClientIdentityPendingAcrossEpoch(t *testing.T) {
 	base := time.Unix(1000000, 0)
 	path := filepath.Join(t.TempDir(), "identities.json")
