@@ -9,6 +9,39 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 ---
 
+## Lifetime traffic counters and unique clients
+
+**Purpose**: Keep billable and moved traffic totals, and distinct client counts, across a hot swap, a restart, a reboot and an update instead of starting at zero.
+
+**Files added**: `provider/client_identity_service.go`, `provider/client_identity_tracker.go`, `provider/jwt_store_lock_retry.go`, `provider/jwt_store_lock_unix.go`, `provider/jwt_store_lock_windows.go`.
+
+**Files changed**: `provider/lifetime_metrics.go`, `provider/metrics_persist.go`, `provider/hotswap.go`, `provider/control_socket.go`, `provider/node_snapshot.go`, `internal/urnettools/` (Now panel, reset rows), `docs/urnet-tools-go.md`.
+
+**Behavior**:
+- **Saved totals**: `~/.urnetwork/lifetime_metrics.json` keeps billed and moved bytes. A stopped provider flushes them on exit, and a hot swap samples and flushes them before the new process takes over.
+- **Unique clients**: `~/.urnetwork/client_identities.json` counts distinct client IDs for all time, the last hour and the last day, written at most every five minutes and on exit.
+- **Reset and recovery**: traffic and unique-client resets come through the control socket, are recorded in the audit log, and the `urnet-tools top` menu resets them live. A stale handoff write cannot replace committed counters, and restoring a lower store needs every provider process stopped.
+
+**How to Identify in New Upstream**: Search for `lifetimeMetricsPath`, `clientIdentityFlushInterval`, `loadClientIdentityTracker` and `clientIdentityTracker`.
+
+---
+
+## Provider-local security rule (URN-01)
+
+**Purpose**: Stop remote clients in the provider role from reaching the provider host's own public addresses, local links, or service anycast addresses.
+
+**Files added**: `ip_security_local.go`, `ip_security_dial.go`, `ip_security_nat_dial.go`.
+
+**Files changed**: `ip_security.go`, `ip_security_reason.go`, `ip.go`, `ip_icmp.go`, `ip_egress_realism.go`, `provider/main.go`, `provider/extender_role.go`.
+
+**Behavior**:
+- **Refused traffic**: Remote client traffic in the provider role (including NAT upstream dials and extender forward dials) targeting the host's public interface addresses, its local IPv6 prefix (default `/56`), observed public addresses (including `URNETWORK_PUBLIC_IP`), or service anycast addresses is refused with reason `provider-local`.
+- **Fail closed**: Before the first host interface-address read succeeds, the guard drops remote client traffic with reason `provider-local-unknown` (no abuse incident).
+- **Not refused**: Same-network (`Network` mode) traffic bypasses the guard so a user's own devices can reach their own LAN. The client role has no guard.
+- **Reused NAT**: The NAT rule follows the provider attached at the time, and a closing provider clears its own rule only.
+
+---
+
 ## Required post-quantum encryption mode
 
 **Purpose**: Let a consumer require post-quantum end-to-end encryption, and fail closed instead of falling back to classical TLS or plaintext.

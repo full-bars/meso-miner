@@ -116,3 +116,12 @@ Apps from before these releases keep the old selection, so these providers gain 
 | Before `v2026.10.20-1076956260-meso` | One family-agnostic transport (legacy) | IPv4 pinned by the provider | v4 and v6 |
 
 IPv4 remains the default in every shipped configuration: `ip_version` defaults to `dual`, and `ipv4` is available when an operator wants a v4-only provider. The v4 pin is not demoted by the control-plane family policy; that policy only steers family-agnostic control dials (the API client, the platform websocket and the h3/quic name path).
+
+## Control-plane family demotion
+
+When a family-agnostic control dial fails in a way that says the path is dead, the provider demotes that family and steers its next control dials to the other one. The hold starts at five minutes and doubles with each further strike, up to six hours.
+
+- **What counts as a path failure:** a timeout, an unreachable network and an unreachable host. Windows reports the last two with its own socket errors, and those count as well.
+- **What does not:** a cancellation, an expired deadline, a refusal, a certificate failure and a missing name. A resolver error that reports itself as a timeout is a DNS failure, not path evidence, so it does not count either.
+- **One incident, one strike:** a strike that lands while a demotion is already live is ignored, so the parallel hello from several dialers cannot multiply one failure into a long hold.
+- **A name only the demoted family can serve:** the narrowing applies to the lookup too, so a v6-only name can come back not found while IPv6 is demoted. When the demoted family resolves the name and the narrowed one does not, the narrowing caused the failure. The demotion is cleared and the dial retries without a family restriction.
