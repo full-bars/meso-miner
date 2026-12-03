@@ -136,7 +136,7 @@ func TestTopResetReportsUnconfirmedOutcome(t *testing.T) {
 	} {
 		t.Run(tc.name+" lost reply", func(t *testing.T) {
 			m, _ := menuModel(t)
-			dir := t.TempDir()
+			dir := shortSocketDir(t)
 			m.providers[0].StateDir = dir
 			silentResetSocket(t, filepath.Join(dir, "provider.sock"))
 			pressKey(m, 'm')
