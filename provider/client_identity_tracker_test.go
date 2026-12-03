@@ -245,7 +245,8 @@ func BenchmarkClientIdentitySnapshot(b *testing.B) {
 
 func BenchmarkClientIdentityCopy(b *testing.B) {
 	now := time.Now()
-	tr, err := loadClientIdentityTracker("", now)
+	path := filepath.Join(b.TempDir(), "clients.json")
+	tr, err := loadClientIdentityTracker(path, now)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -256,9 +257,18 @@ func BenchmarkClientIdentityCopy(b *testing.B) {
 		id[2] = byte(i >> 16)
 		tr.Observe(id, now)
 	}
+	if err := tr.Flush(); err != nil {
+		b.Fatal(err)
+	}
+	// Simulate 16 active clients observed since last flush out of 100k lifetime.
+	for i := 0; i < 16; i++ {
+		var id connect.Id
+		id[0] = byte(i)
+		tr.Observe(id, now.Add(2*time.Second))
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = tr.copyData()
+		_ = tr.collectDirty()
 	}
 }
 
@@ -408,5 +418,147 @@ func TestClientIdentityResetKeepsActivityDuringIO(t *testing.T) {
 	}
 	if got := reloaded.Snapshot(now.Add(2 * time.Second)); got.Lifetime != 1 {
 		t.Fatalf("lost on reload: %+v", got)
+	}
+}
+
+func TestClientIdentitySnapshotPrunesRecentAndFallsBackForOlderNow(t *testing.T) {
+	now := time.Unix(2000000, 0).UTC()
+	tr, err := loadClientIdentityTracker("", now.Add(-72*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Observe(connect.Id{1}, now.Add(-48*time.Hour))
+	tr.Observe(connect.Id{2}, now.Add(-30*time.Minute))
+	if got := tr.Snapshot(now); got.Lifetime != 2 || got.Day != 1 || got.Hour != 1 {
+		t.Fatalf("current snapshot = %+v", got)
+	}
+	// Querying an earlier point in time after recent pruning must fall back
+	// to the full lifetime map and still report exact historical counts.
+	past := now.Add(-47*time.Hour - 30*time.Minute)
+	if got := tr.Snapshot(past); got.Lifetime != 2 || got.Day != 1 || got.Hour != 1 {
+		t.Fatalf("historical snapshot = %+v", got)
+	}
+}
+
+func TestClientIdentityMaybeFlushIntervalAndPeerSync(t *testing.T) {
+	t0 := time.Unix(2000000, 0).UTC()
+	path := filepath.Join(t.TempDir(), "clients.json")
+	tr, err := loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.flushEvery != 5*time.Minute {
+		t.Fatalf("default flushEvery = %v, want 5m", tr.flushEvery)
+	}
+	peer, err := loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Local activity inside the 5m interval must not rewrite disk.
+	tr.Observe(connect.Id{1}, t0.Add(10*time.Second))
+	flushed, err := tr.MaybeFlush(t0.Add(10 * time.Second))
+	if err != nil || flushed {
+		t.Fatalf("MaybeFlush at +10s: flushed=%v err=%v, want false/nil", flushed, err)
+	}
+	flushed, err = tr.MaybeFlush(t0.Add(4*time.Minute + 50*time.Second))
+	if err != nil || flushed {
+		t.Fatalf("MaybeFlush at +4m50s: flushed=%v err=%v, want false/nil", flushed, err)
+	}
+	diskCheck, err := loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diskCheck.Snapshot(t0.Add(5 * time.Minute)).Lifetime; got != 0 {
+		t.Fatalf("disk lifetime before interval elapsed = %d, want 0", got)
+	}
+
+	// A peer flush on disk must be noticed on the short tick without rewriting local dirty entries yet.
+	peer.Observe(connect.Id{2}, t0.Add(20*time.Second))
+	if err := peer.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	flushed, err = tr.MaybeFlush(t0.Add(4*time.Minute + 55*time.Second))
+	if err != nil || flushed {
+		t.Fatalf("MaybeFlush after peer write: flushed=%v err=%v, want false/nil", flushed, err)
+	}
+	if got := tr.Snapshot(t0.Add(5 * time.Minute)).Lifetime; got != 2 {
+		t.Fatalf("in-memory lifetime after peer sync = %d, want 2", got)
+	}
+	diskCheck, err = loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diskCheck.Snapshot(t0.Add(5 * time.Minute)).Lifetime; got != 1 {
+		t.Fatalf("disk lifetime should still have only peer write = %d, want 1", got)
+	}
+
+	// Once 5m elapses, local dirty observations are written to disk.
+	flushed, err = tr.MaybeFlush(t0.Add(5 * time.Minute))
+	if err != nil || !flushed {
+		t.Fatalf("MaybeFlush at +5m: flushed=%v err=%v, want true/nil", flushed, err)
+	}
+	diskCheck, err = loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diskCheck.Snapshot(t0.Add(6 * time.Minute)).Lifetime; got != 2 {
+		t.Fatalf("disk lifetime after interval flush = %d, want 2", got)
+	}
+
+	// Forced Flush bypasses the interval.
+	tr.Observe(connect.Id{3}, t0.Add(5*time.Minute+5*time.Second))
+	if err := tr.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	diskCheck, err = loadClientIdentityTracker(path, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diskCheck.Snapshot(t0.Add(6 * time.Minute)).Lifetime; got != 3 {
+		t.Fatalf("disk lifetime after forced Flush = %d, want 3", got)
+	}
+}
+
+func benchmarkTracker100k(b *testing.B) (*clientIdentityTracker, time.Time) {
+	b.Helper()
+	now := time.Now()
+	tr, err := loadClientIdentityTracker(filepath.Join(b.TempDir(), "clients.json"), now.Add(-48*time.Hour))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := 0; i < 100000; i++ {
+		var id connect.Id
+		id[0], id[1], id[2] = byte(i), byte(i>>8), byte(i>>16)
+		tr.Observe(id, now)
+	}
+	if err := tr.Flush(); err != nil {
+		b.Fatal(err)
+	}
+	return tr, now
+}
+
+func BenchmarkClientIdentityMaybeFlushSkipped100k(b *testing.B) {
+	tr, now := benchmarkTracker100k(b)
+	tr.Observe(connect.Id{1}, now.Add(2*time.Second))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		flushed, err := tr.MaybeFlush(tr.lastFlush.Add(10 * time.Second))
+		if err != nil || flushed {
+			b.Fatalf("flushed=%v err=%v", flushed, err)
+		}
+	}
+}
+
+func BenchmarkClientIdentityFlushOneDirty100k(b *testing.B) {
+	tr, now := benchmarkTracker100k(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tr.Observe(connect.Id{1}, now.Add(time.Duration(i+1)*2*time.Second))
+		if err := tr.Flush(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

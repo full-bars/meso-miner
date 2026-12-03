@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,30 +20,69 @@ import (
 // clientIdentityTracker counts distinct NAT source IDs observed during NAT traffic.
 // Digests and their latest observation persist; this grows with the
 // number of distinct clients, and cannot recover history before tracking began.
+//
+// Concurrency design:
+//   - salt is immutable after load, so Observe never acquires a global lock.
+//   - Hot-path throttling uses per-shard keysMu + keys cache indexed by source ID
+//     BEFORE hashing, so repeated packets for active clients do zero SHA-256 work,
+//     zero heap allocations, and never contend with Snapshot, Flush, or Reset.
+//   - Lifetime digests live in 256 shards as map[[32]byte]int64 (zero pointers for
+//     GC), paired with a per-shard recent (24h window) map and dirty delta map.
+//   - Snapshot reads an atomically published snapshot when current, and otherwise
+//     scans only the 24h recent map per shard (falling back to clients only if
+//     asked for a historical timestamp before recentFloor).
+//   - Flush drains only per-shard dirty deltas instead of copying the lifetime set.
 const clientIdentityShardCount = 256
 
 type clientIdentityShard struct {
-	mu      sync.Mutex
-	clients map[string]time.Time
-	keys    map[connect.Id]clientIdentityCacheEntry
+	keysMu sync.Mutex
+	keys   map[connect.Id]clientIdentityCacheEntry
+
+	mu          sync.Mutex
+	clients     map[[32]byte]int64
+	recent      map[[32]byte]int64
+	dirty       map[[32]byte]int64
+	recentFloor int64
 }
+
+type clientIdentityPublished struct {
+	generation uint64
+	nowNano    int64
+	counts     clientIdentityCounts
+}
+
 type clientIdentityTracker struct {
-	mu                  sync.RWMutex // protects salt and since; never held over disk I/O
-	flushMu             sync.Mutex
-	path                string
-	data                clientIdentityData // metadata only; clients live in shards
-	shards              [clientIdentityShardCount]clientIdentityShard
-	generation          atomic.Uint64
-	persistedGeneration uint64 // protected by flushMu
+	flushMu       sync.Mutex
+	path          string
+	salt          [32]byte // immutable after load
+	saltHex       string   // immutable after load
+	sinceUnixNano atomic.Int64
+	epoch         atomic.Uint64
+	generation    atomic.Uint64
+	published     atomic.Pointer[clientIdentityPublished]
+	shards        [clientIdentityShardCount]clientIdentityShard
+
+	// Protected by flushMu: flush throttle state and hash of the last JSON
+	// bytes loaded or written on disk.
+	flushEvery   time.Duration
+	lastFlush    time.Time
+	lastDiskHash [32]byte
+	hasDiskHash  bool
+	hashBuf      [32 * 1024]byte
 }
 
 type clientIdentityCacheEntry struct {
-	key  string
-	last time.Time
+	digest   [32]byte
+	lastNano int64
+	epoch    uint64
 }
 
-const clientIdentityCacheLimit = 16
-const clientIdentityObservationInterval = time.Second
+const (
+	clientIdentityCacheLimit          = 16
+	clientIdentityObservationInterval = time.Second
+	clientIdentityFlushInterval       = 5 * time.Minute
+	clientIdentitySyncInterval        = 10 * time.Second
+)
 
 type clientIdentityData struct {
 	Version int                  `json:"version"`
@@ -50,50 +91,83 @@ type clientIdentityData struct {
 	Clients map[string]time.Time `json:"clients"`
 }
 
+type parsedClientIdentityData struct {
+	salt    [32]byte
+	saltHex string
+	since   time.Time
+	clients map[[32]byte]int64
+}
+
 type clientIdentityCounts struct {
 	Lifetime, Hour, Day int
 	Since               time.Time
 }
 
-func freshClientIdentityData(now time.Time) (clientIdentityData, error) {
+func freshClientIdentityData(now time.Time) (parsedClientIdentityData, error) {
 	var salt [32]byte
 	if _, err := rand.Read(salt[:]); err != nil {
-		return clientIdentityData{}, err
+		return parsedClientIdentityData{}, err
 	}
-	return clientIdentityData{Version: 1, Salt: hex.EncodeToString(salt[:]), Since: now, Clients: make(map[string]time.Time)}, nil
+	return parsedClientIdentityData{
+		salt:    salt,
+		saltHex: hex.EncodeToString(salt[:]),
+		since:   now.UTC(),
+		clients: make(map[[32]byte]int64),
+	}, nil
 }
 
-func readClientIdentityData(path string) (clientIdentityData, error) {
-	var data clientIdentityData
+func parseClientIdentityBytes(b []byte) (parsedClientIdentityData, error) {
+	var raw clientIdentityData
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return parsedClientIdentityData{}, fmt.Errorf("client identity store: %w", err)
+	}
+	saltBytes, err := hex.DecodeString(raw.Salt)
+	if err != nil || len(saltBytes) != 32 || raw.Version != 1 || raw.Clients == nil || raw.Since.IsZero() {
+		return parsedClientIdentityData{}, fmt.Errorf("invalid client identity store")
+	}
+	var out parsedClientIdentityData
+	copy(out.salt[:], saltBytes)
+	out.saltHex = raw.Salt
+	out.since = raw.Since.UTC()
+	out.clients = make(map[[32]byte]int64, len(raw.Clients))
+	var digest [32]byte
+	for key, at := range raw.Clients {
+		if len(key) != sha256.Size*2 {
+			return parsedClientIdentityData{}, fmt.Errorf("invalid client identity digest")
+		}
+		if _, err := hex.Decode(digest[:], []byte(key)); err != nil {
+			return parsedClientIdentityData{}, fmt.Errorf("invalid client identity digest")
+		}
+		out.clients[digest] = at.UnixNano()
+	}
+	return out, nil
+}
+
+func readClientIdentityFile(path string) (parsedClientIdentityData, [32]byte, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return data, err
+		return parsedClientIdentityData{}, [32]byte{}, err
 	}
-	if err = json.Unmarshal(b, &data); err != nil {
-		return data, fmt.Errorf("client identity store: %w", err)
+	parsed, err := parseClientIdentityBytes(b)
+	if err != nil {
+		return parsedClientIdentityData{}, [32]byte{}, err
 	}
-	salt, err := hex.DecodeString(data.Salt)
-	if err != nil || len(salt) != 32 || data.Version != 1 || data.Clients == nil || data.Since.IsZero() {
-		return data, fmt.Errorf("invalid client identity store")
-	}
-	for key := range data.Clients {
-		decoded, err := hex.DecodeString(key)
-		if err != nil || len(decoded) != sha256.Size {
-			return data, fmt.Errorf("invalid client identity digest")
-		}
-	}
-	return data, nil
+	return parsed, sha256.Sum256(b), nil
 }
 
 func loadClientIdentityTracker(path string, now time.Time) (*clientIdentityTracker, error) {
-	t := &clientIdentityTracker{path: path}
+	t := &clientIdentityTracker{
+		path:       path,
+		flushEvery: clientIdentityFlushInterval,
+		lastFlush:  now,
+	}
 	if path == "" {
-		var err error
-		t.data, err = freshClientIdentityData(now)
-		if err == nil {
-			t.installInitial()
+		parsed, err := freshClientIdentityData(now)
+		if err != nil {
+			return nil, err
 		}
-		return t, err
+		t.installInitial(parsed, now)
+		return t, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
@@ -103,173 +177,317 @@ func loadClientIdentityTracker(path string, now time.Time) (*clientIdentityTrack
 		return nil, err
 	}
 	defer unlock()
-	t.data, err = readClientIdentityData(path)
+	parsed, hash, err := readClientIdentityFile(path)
 	if os.IsNotExist(err) {
-		t.data, err = freshClientIdentityData(now)
+		parsed, err = freshClientIdentityData(now)
 		if err == nil {
-			err = writeClientIdentityData(path, t.data)
+			hash, err = writeClientIdentityParsed(path, parsed)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	t.installInitial()
+	t.lastDiskHash = hash
+	t.hasDiskHash = true
+	t.installInitial(parsed, now)
 	return t, nil
 }
 
-func (t *clientIdentityTracker) installInitial() {
-	for key, at := range t.data.Clients {
-		shard := &t.shards[identityShard(key)]
-		if shard.clients == nil {
-			shard.clients = make(map[string]time.Time)
-		}
-		shard.clients[key] = at
+func (t *clientIdentityTracker) installInitial(parsed parsedClientIdentityData, now time.Time) {
+	t.salt = parsed.salt
+	t.saltHex = parsed.saltHex
+	t.sinceUnixNano.Store(parsed.since.UnixNano())
+	recentFloor := now.Add(-24 * time.Hour).UnixNano()
+	for i := range t.shards {
+		t.shards[i].recentFloor = recentFloor
 	}
-	t.data.Clients = nil
+	for digest, atNano := range parsed.clients {
+		shard := &t.shards[digest[0]]
+		if shard.clients == nil {
+			shard.clients = make(map[[32]byte]int64)
+		}
+		shard.clients[digest] = atNano
+		if atNano > recentFloor {
+			if shard.recent == nil {
+				shard.recent = make(map[[32]byte]int64)
+			}
+			shard.recent[digest] = atNano
+		}
+	}
 }
 
-func identityShard(key string) byte {
-	b, _ := hex.DecodeString(key[:2])
-	return b[0]
+func idCacheShardIndex(id connect.Id) byte {
+	return id[0] ^ id[7] ^ id[15]
 }
 
 func (t *clientIdentityTracker) Observe(id connect.Id, at time.Time) {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	salt, _ := hex.DecodeString(t.data.Salt)
-	h := sha256.New()
-	h.Write(salt)
-	h.Write(id[:])
-	digest := h.Sum(nil)
+	atNano := at.UnixNano()
+	epoch := t.epoch.Load()
+	idShard := &t.shards[idCacheShardIndex(id)]
+
+	idShard.keysMu.Lock()
+	entry, ok := idShard.keys[id]
+	if ok && entry.epoch == epoch {
+		if atNano <= entry.lastNano || atNano-entry.lastNano < int64(clientIdentityObservationInterval) {
+			idShard.keysMu.Unlock()
+			return
+		}
+	}
+	var digest [32]byte
+	if ok {
+		digest = entry.digest
+	} else {
+		var buf [32 + len(id)]byte
+		copy(buf[:32], t.salt[:])
+		copy(buf[32:], id[:])
+		digest = sha256.Sum256(buf[:])
+		if idShard.keys == nil {
+			idShard.keys = make(map[connect.Id]clientIdentityCacheEntry)
+		} else if len(idShard.keys) >= clientIdentityCacheLimit {
+			clear(idShard.keys)
+		}
+		entry.digest = digest
+	}
+	if entry.epoch != epoch || atNano > entry.lastNano {
+		entry.lastNano = atNano
+		entry.epoch = epoch
+	}
+	idShard.keys[id] = entry
+	idShard.keysMu.Unlock()
+
 	shard := &t.shards[digest[0]]
 	shard.mu.Lock()
-	defer shard.mu.Unlock()
-	if shard.keys == nil {
-		shard.keys = make(map[connect.Id]clientIdentityCacheEntry)
-	}
-	entry, ok := shard.keys[id]
-	if ok && !at.Before(entry.last) && at.Sub(entry.last) < clientIdentityObservationInterval {
-		return
-	}
-	if !ok {
-		if len(shard.keys) >= clientIdentityCacheLimit {
-			clear(shard.keys)
-		}
-		entry.key = hex.EncodeToString(digest)
-	}
-	if at.After(entry.last) {
-		entry.last = at
-	}
-	shard.keys[id] = entry
 	if shard.clients == nil {
-		shard.clients = make(map[string]time.Time)
+		shard.clients = make(map[[32]byte]int64)
 	}
-	if prev, ok := shard.clients[entry.key]; !ok || at.After(prev) {
-		shard.clients[entry.key] = at
+	if prev, exists := shard.clients[digest]; !exists || atNano > prev {
+		shard.clients[digest] = atNano
+		if shard.dirty == nil {
+			shard.dirty = make(map[[32]byte]int64)
+		}
+		shard.dirty[digest] = atNano
+		if atNano > shard.recentFloor {
+			if shard.recent == nil {
+				shard.recent = make(map[[32]byte]int64)
+			}
+			shard.recent[digest] = atNano
+		}
 		t.generation.Add(1)
 	}
+	shard.mu.Unlock()
 }
 
 func (t *clientIdentityTracker) Snapshot(now time.Time) clientIdentityCounts {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	out := clientIdentityCounts{Since: t.data.Since}
+	nowNano := now.UnixNano()
+	gen := t.generation.Load()
+	if pub := t.published.Load(); pub != nil && pub.generation == gen && pub.nowNano == nowNano {
+		return pub.counts
+	}
+	return t.computeAndPublishSnapshot(now, gen)
+}
+
+// PublishSnapshot recomputes and atomically publishes counts for now.
+func (t *clientIdentityTracker) PublishSnapshot(now time.Time) clientIdentityCounts {
+	return t.computeAndPublishSnapshot(now, t.generation.Load())
+}
+
+func (t *clientIdentityTracker) computeAndPublishSnapshot(now time.Time, gen uint64) clientIdentityCounts {
+	nowNano := now.UnixNano()
+	hourCutoff := now.Add(-time.Hour).UnixNano()
+	dayCutoff := now.Add(-24 * time.Hour).UnixNano()
+	out := clientIdentityCounts{Since: time.Unix(0, t.sinceUnixNano.Load()).UTC()}
 	for i := range t.shards {
 		shard := &t.shards[i]
 		shard.mu.Lock()
 		out.Lifetime += len(shard.clients)
-		for _, at := range shard.clients {
-			if at.After(now) {
-				continue
-			}
-			if at.After(now.Add(-24 * time.Hour)) {
+		if dayCutoff >= shard.recentFloor {
+			for key, at := range shard.recent {
+				if at <= dayCutoff {
+					delete(shard.recent, key)
+					continue
+				}
+				if at > nowNano {
+					continue
+				}
 				out.Day++
+				if at > hourCutoff {
+					out.Hour++
+				}
 			}
-			if at.After(now.Add(-time.Hour)) {
-				out.Hour++
+			if dayCutoff > shard.recentFloor {
+				shard.recentFloor = dayCutoff
+			}
+		} else {
+			for _, at := range shard.clients {
+				if at > nowNano {
+					continue
+				}
+				if at > dayCutoff {
+					out.Day++
+				}
+				if at > hourCutoff {
+					out.Hour++
+				}
 			}
 		}
 		shard.mu.Unlock()
+	}
+	if t.generation.Load() == gen {
+		t.published.Store(&clientIdentityPublished{
+			generation: gen,
+			nowNano:    nowNano,
+			counts:     out,
+		})
 	}
 	return out
 }
 
-func (t *clientIdentityTracker) copyData() clientIdentityData {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	data := t.data
-	data.Clients = make(map[string]time.Time)
+// collectDirty returns observations modified since the last successful flush.
+// Only shards with pending dirty entries are copied.
+func (t *clientIdentityTracker) collectDirty() map[[32]byte]int64 {
+	var deltas map[[32]byte]int64
 	for i := range t.shards {
 		shard := &t.shards[i]
 		shard.mu.Lock()
-		for key, at := range shard.clients {
-			data.Clients[key] = at
+		if len(shard.dirty) > 0 {
+			if deltas == nil {
+				deltas = make(map[[32]byte]int64, len(shard.dirty))
+			}
+			for key, at := range shard.dirty {
+				deltas[key] = at
+			}
 		}
 		shard.mu.Unlock()
 	}
-	return data
+	return deltas
 }
 
-func cloneClientIdentityData(data clientIdentityData) clientIdentityData {
-	copyData := data
-	copyData.Clients = make(map[string]time.Time, len(data.Clients))
-	for k, v := range data.Clients {
-		copyData.Clients[k] = v
+func (t *clientIdentityTracker) clearFlushedDirty(deltas map[[32]byte]int64) {
+	if len(deltas) == 0 {
+		return
 	}
-	return copyData
-}
-
-func mergeClientIdentityData(dst *clientIdentityData, src clientIdentityData) {
-	for key, at := range src.Clients {
-		if src.Since.Before(dst.Since) && !at.After(dst.Since) {
+	var byShard [clientIdentityShardCount][]struct {
+		key [32]byte
+		at  int64
+	}
+	for key, at := range deltas {
+		idx := key[0]
+		byShard[idx] = append(byShard[idx], struct {
+			key [32]byte
+			at  int64
+		}{key: key, at: at})
+	}
+	for i := range byShard {
+		items := byShard[i]
+		if len(items) == 0 {
 			continue
 		}
-		if prev, ok := dst.Clients[key]; !ok || at.After(prev) {
-			dst.Clients[key] = at
+		shard := &t.shards[i]
+		shard.mu.Lock()
+		for _, item := range items {
+			if cur, ok := shard.dirty[item.key]; ok && cur <= item.at {
+				delete(shard.dirty, item.key)
+			}
 		}
+		shard.mu.Unlock()
 	}
 }
 
 func (t *clientIdentityTracker) Reset(now time.Time) error {
 	t.flushMu.Lock()
 	defer t.flushMu.Unlock()
-	t.mu.RLock()
-	data := t.data
-	t.mu.RUnlock()
+	nowUTC := now.UTC()
+	nowNano := nowUTC.UnixNano()
 	if t.path != "" {
 		unlock, err := acquirePendingOverridesLock(t.path)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		data, err = readClientIdentityData(t.path)
+		disk, _, err := readClientIdentityFile(t.path)
 		if err != nil {
 			return err
 		}
-		data.Since = now
-		data.Clients = make(map[string]time.Time)
-		if err := writeClientIdentityData(t.path, data); err != nil {
+		disk.since = nowUTC
+		disk.clients = make(map[[32]byte]int64)
+		hash, err := writeClientIdentityParsed(t.path, disk)
+		if err != nil {
 			return err
 		}
+		t.lastDiskHash = hash
+		t.hasDiskHash = true
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.sinceUnixNano.Store(nowNano)
+	t.epoch.Add(1)
 	for i := range t.shards {
 		shard := &t.shards[i]
 		shard.mu.Lock()
 		for key, at := range shard.clients {
-			if !at.After(now) {
+			if at <= nowNano {
 				delete(shard.clients, key)
+				delete(shard.recent, key)
+				delete(shard.dirty, key)
+			} else {
+				if shard.dirty == nil {
+					shard.dirty = make(map[[32]byte]int64)
+				}
+				shard.dirty[key] = at
+				if shard.recent == nil {
+					shard.recent = make(map[[32]byte]int64)
+				}
+				shard.recent[key] = at
 			}
 		}
-		shard.keys = nil
+		shard.recentFloor = math.MinInt64
 		shard.mu.Unlock()
+
+		shard.keysMu.Lock()
+		shard.keys = nil
+		shard.keysMu.Unlock()
 	}
-	data.Since = now
-	data.Clients = nil
-	t.data = data
 	t.generation.Add(1)
+	t.published.Store(nil)
 	return nil
+}
+
+func hashClientIdentityFile(path string, buf []byte) ([32]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyBuffer(h, f, buf); err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, nil
+}
+
+// MaybeFlush reconciles peer changes on disk immediately and persists local
+// dirty observations only once flushEvery has elapsed. Returns true when this
+// call rewrote the store file.
+func (t *clientIdentityTracker) MaybeFlush(now time.Time) (bool, error) {
+	t.flushMu.Lock()
+	defer t.flushMu.Unlock()
+	if t.path == "" {
+		return false, nil
+	}
+	due := t.flushEvery <= 0 || t.lastFlush.IsZero() || now.Sub(t.lastFlush) >= t.flushEvery
+	if !due {
+		if t.hasDiskHash {
+			diskHash, err := hashClientIdentityFile(t.path, t.hashBuf[:])
+			if err != nil {
+				return false, err
+			}
+			if diskHash == t.lastDiskHash {
+				return false, nil
+			}
+		}
+		return false, t.reconcileFromDiskLocked()
+	}
+	return t.flushLocked(now)
 }
 
 func (t *clientIdentityTracker) Flush() error {
@@ -278,91 +496,219 @@ func (t *clientIdentityTracker) Flush() error {
 	if t.path == "" {
 		return nil
 	}
-	generation := t.generation.Load()
-	local := t.copyData()
+	_, err := t.flushLocked(time.Now())
+	return err
+}
+
+func (t *clientIdentityTracker) reconcileFromDiskLocked() error {
+	localSinceNano := t.sinceUnixNano.Load()
+
 	unlock, err := acquirePendingOverridesLock(t.path)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	disk, err := readClientIdentityData(t.path)
+
+	raw, err := os.ReadFile(t.path)
 	if err != nil {
 		return err
 	}
-	if disk.Salt != local.Salt {
+	diskHash := sha256.Sum256(raw)
+	if t.hasDiskHash && diskHash == t.lastDiskHash {
+		return nil
+	}
+	disk, err := parseClientIdentityBytes(raw)
+	if err != nil {
+		return err
+	}
+	if disk.saltHex != t.saltHex {
 		return fmt.Errorf("client identity store salt changed")
 	}
-	if local.Since.After(disk.Since) {
+	diskSinceNano := disk.since.UnixNano()
+	if localSinceNano > diskSinceNano {
 		return fmt.Errorf("client identity store reset timestamp moved backwards")
 	}
-	mergeClientIdentityData(&disk, local)
-	if generation != t.persistedGeneration {
-		if err := writeClientIdentityData(t.path, disk); err != nil {
-			return err
-		}
-		t.persistedGeneration = generation
-	}
-	// Merge one shard at a time, preserving traffic received during the write.
-	// The metadata lock prevents reset from changing the epoch mid-reconcile.
-	t.mu.Lock()
-	oldSince := t.data.Since
-	t.data.Since = disk.Since
-	t.mu.Unlock()
-	for i := range t.shards {
-		shard := &t.shards[i]
-		shard.mu.Lock()
-		if oldSince.Before(disk.Since) {
-			for key, at := range shard.clients {
-				if !at.After(disk.Since) {
-					delete(shard.clients, key)
-				}
-			}
-			shard.keys = nil
-		}
-		shard.mu.Unlock()
-	}
-	for key, at := range disk.Clients {
-		shard := &t.shards[identityShard(key)]
-		shard.mu.Lock()
-		if shard.clients == nil {
-			shard.clients = make(map[string]time.Time)
-		}
-		if prev, ok := shard.clients[key]; !ok || at.After(prev) {
-			shard.clients[key] = at
-		}
-		shard.mu.Unlock()
-	}
+	t.lastDiskHash = diskHash
+	t.hasDiskHash = true
+	t.reconcileShardsLocked(disk, localSinceNano, diskSinceNano)
 	return nil
 }
 
-func writeClientIdentityData(path string, data clientIdentityData) error {
+func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
+	deltas := t.collectDirty()
+	localSinceNano := t.sinceUnixNano.Load()
+	if len(deltas) == 0 && t.hasDiskHash {
+		diskHash, err := hashClientIdentityFile(t.path, t.hashBuf[:])
+		if err == nil && diskHash == t.lastDiskHash {
+			t.lastFlush = now
+			return false, nil
+		}
+	}
+
+	unlock, err := acquirePendingOverridesLock(t.path)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+
+	raw, err := os.ReadFile(t.path)
+	if err != nil {
+		return false, err
+	}
+	diskHash := sha256.Sum256(raw)
+	peerChanged := !t.hasDiskHash || diskHash != t.lastDiskHash
+	if len(deltas) == 0 && !peerChanged {
+		t.lastFlush = now
+		return false, nil
+	}
+
+	disk, err := parseClientIdentityBytes(raw)
+	if err != nil {
+		return false, err
+	}
+	if disk.saltHex != t.saltHex {
+		return false, fmt.Errorf("client identity store salt changed")
+	}
+	diskSinceNano := disk.since.UnixNano()
+	if localSinceNano > diskSinceNano {
+		return false, fmt.Errorf("client identity store reset timestamp moved backwards")
+	}
+
+	diskModified := false
+	for digest, atNano := range deltas {
+		if localSinceNano < diskSinceNano && atNano <= diskSinceNano {
+			continue
+		}
+		if prev, ok := disk.clients[digest]; !ok || atNano > prev {
+			disk.clients[digest] = atNano
+			diskModified = true
+		}
+	}
+	if diskModified {
+		diskHash, err = writeClientIdentityParsed(t.path, disk)
+		if err != nil {
+			return false, err
+		}
+	}
+	t.lastDiskHash = diskHash
+	t.hasDiskHash = true
+	t.lastFlush = now
+	t.clearFlushedDirty(deltas)
+
+	if peerChanged {
+		t.reconcileShardsLocked(disk, localSinceNano, diskSinceNano)
+	}
+	return diskModified, nil
+}
+
+func (t *clientIdentityTracker) reconcileShardsLocked(disk parsedClientIdentityData, localSinceNano, diskSinceNano int64) {
+	// Reconcile peer changes one shard at a time (at most 256 locks total),
+	// preserving any observations received during disk I/O.
+	resetAdvanced := localSinceNano < diskSinceNano
+	if resetAdvanced {
+		t.sinceUnixNano.Store(diskSinceNano)
+		t.epoch.Add(1)
+	}
+	var byShard [clientIdentityShardCount][]struct {
+		key [32]byte
+		at  int64
+	}
+	for digest, atNano := range disk.clients {
+		idx := digest[0]
+		byShard[idx] = append(byShard[idx], struct {
+			key [32]byte
+			at  int64
+		}{key: digest, at: atNano})
+	}
+	reconciled := resetAdvanced
+	for i := range t.shards {
+		items := byShard[i]
+		if !resetAdvanced && len(items) == 0 {
+			continue
+		}
+		shard := &t.shards[i]
+		shard.mu.Lock()
+		if resetAdvanced {
+			for key, at := range shard.clients {
+				if at <= diskSinceNano {
+					delete(shard.clients, key)
+					delete(shard.recent, key)
+					delete(shard.dirty, key)
+				}
+			}
+			shard.recentFloor = math.MinInt64
+		}
+		if len(items) > 0 && shard.clients == nil {
+			shard.clients = make(map[[32]byte]int64, len(items))
+		}
+		for _, item := range items {
+			if prev, ok := shard.clients[item.key]; !ok || item.at > prev {
+				shard.clients[item.key] = item.at
+				if item.at > shard.recentFloor {
+					if shard.recent == nil {
+						shard.recent = make(map[[32]byte]int64)
+					}
+					shard.recent[item.key] = item.at
+				}
+				reconciled = true
+			}
+		}
+		shard.mu.Unlock()
+		if resetAdvanced {
+			shard.keysMu.Lock()
+			shard.keys = nil
+			shard.keysMu.Unlock()
+		}
+	}
+	if reconciled {
+		t.generation.Add(1)
+		t.published.Store(nil)
+	}
+}
+
+func writeClientIdentityParsed(path string, parsed parsedClientIdentityData) ([32]byte, error) {
+	wire := clientIdentityData{
+		Version: 1,
+		Salt:    parsed.saltHex,
+		Since:   parsed.since.UTC(),
+		Clients: make(map[string]time.Time, len(parsed.clients)),
+	}
+	var hexBuf [sha256.Size * 2]byte
+	for digest, atNano := range parsed.clients {
+		hex.Encode(hexBuf[:], digest[:])
+		wire.Clients[string(hexBuf[:])] = time.Unix(0, atNano).UTC()
+	}
+	return writeClientIdentityData(path, wire)
+}
+
+func writeClientIdentityData(path string, data clientIdentityData) ([32]byte, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
-		return err
+		return [32]byte{}, err
 	}
 	dir := filepath.Dir(path)
 	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return [32]byte{}, err
 	}
 	f, err := os.CreateTemp(dir, ".client-identities-*")
 	if err != nil {
-		return err
+		return [32]byte{}, err
 	}
 	name := f.Name()
 	defer os.Remove(name)
 	if _, err = f.Write(b); err != nil {
 		f.Close()
-		return err
+		return [32]byte{}, err
 	}
 	if err = f.Sync(); err != nil {
 		f.Close()
-		return err
+		return [32]byte{}, err
 	}
 	if err = f.Close(); err != nil {
-		return err
+		return [32]byte{}, err
 	}
 	if err = os.Rename(name, path); err != nil {
-		return err
+		return [32]byte{}, err
 	}
-	return nil
+	return sha256.Sum256(b), nil
 }
