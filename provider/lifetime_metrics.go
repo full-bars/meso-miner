@@ -375,11 +375,10 @@ func (lm *lifetimeMetrics) writeMergedLockedTimeout(reset bool, lockTimeout time
 		return err
 	}
 	// The rename already committed these totals. A retry with no new local
-	// observations only needs the directory sync, even if a peer wrote since.
-	// That holds only while the renamed file is still there: a deleted or
-	// damaged store needs the full merge to rebuild it from what we committed.
+	// observations only needs the directory sync if the published bytes are
+	// still present. A replacement needs a merge against the committed floor.
 	if wasUncertain && !reset && lm.totalsLocked() == lm.committed {
-		if _, _, exists, err := readLifetimeMetricsFile(lm.path); err == nil && exists {
+		if _, hash, exists, err := readLifetimeMetricsFile(lm.path); err == nil && exists && lm.hasDiskHash && hash == lm.lastDiskHash {
 			return nil
 		}
 	}
@@ -393,21 +392,17 @@ func (lm *lifetimeMetrics) writeMergedLockedTimeout(reset bool, lockTimeout time
 		merged = lm.committed
 		diskEpoch = lm.trafficEpoch
 	}
-	// A draining parent on an older build rewrites the absolute totals it read
-	// at its own start, so the file can go backwards under us. These counters
-	// only ever grow, and a record from an earlier traffic epoch cannot describe
-	// the current one: a smaller disk value is a stale write, not history, so
-	// keep what this process already committed.
+	// An earlier traffic epoch cannot describe the current one: these counters
+	// only grow, so a smaller disk value is a stale write, not history.
+	staleTraffic := diskEpoch < lm.trafficEpoch
 	for i := 0; i < 6; i++ {
 		if merged[i] < lm.committed[i] {
 			merged[i] = lm.committed[i]
 		}
 	}
 	// A record from an earlier traffic epoch is a writer behind us rather than
-	// the current era. A real reset always zeroes the traffic counters and bumps
-	// the epoch, so a nonzero moved total from an older epoch can only be a stale
-	// write: keep what this process committed.
-	if diskEpoch < lm.trafficEpoch && merged[7] != 0 {
+	// the current era: keep what this process committed.
+	if staleTraffic {
 		merged[6], merged[7] = lm.committed[6], lm.committed[7]
 		diskEpoch = lm.trafficEpoch
 	}
@@ -543,6 +538,17 @@ func (lm *lifetimeMetrics) syncTrafficEpoch() {
 				return
 			}
 			totals, epoch := disk.mergeTotals(lm.committed[7], lm.trafficEpoch)
+			staleTraffic := epoch < lm.trafficEpoch
+			for i := 0; i < 6; i++ {
+				if totals[i] < lm.committed[i] {
+					totals[i] = lm.committed[i]
+					lm.dirty = true
+				}
+			}
+			if staleTraffic {
+				totals[6], totals[7], epoch = lm.committed[6], lm.committed[7], lm.trafficEpoch
+				lm.dirty = true
+			}
 			if disk.MovedBytes == nil || disk.TrafficEpoch == nil {
 				lm.dirty = true
 			}
