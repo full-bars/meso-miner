@@ -1514,6 +1514,7 @@ func iDelta(cur int64, prev *int64) uint64 {
 // converts them to deltas, and feeds the persistent store. Read-only over the
 // network stack: nothing here can affect the hot path.
 var (
+	proxyWorkerWG           sync.WaitGroup
 	lifetimeCollectorMu     sync.Mutex
 	lifetimeCollectorDone   chan struct{}
 	lifetimeCollectorCancel context.CancelFunc
@@ -1538,6 +1539,20 @@ func waitForLifetimeCollector(timeout time.Duration) bool {
 	}
 }
 
+func waitForProxyWorkers(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		proxyWorkerWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
 // flushLifetimeAndClientsOnExit stops and waits (bounded) for the lifetime
 // collector and client identity service, drains any remaining process-local
 // proxy byte deltas retired during shutdown, and flushes both stores to disk.
@@ -1546,20 +1561,70 @@ func flushLifetimeAndClientsOnExit(waitTimeout time.Duration) {
 	if !collectorStopped {
 		tlog("[metrics] lifetime collector did not stop within %s before exit\n", waitTimeout)
 	}
-	if lifetimeStore != nil {
-		if collectorStopped {
-			lifetimeStore.trafficMu.Lock()
-			billable, moved := connect.TakeProxyBandwidthDeltas()
-			lifetimeStore.Add(0, 0, 0, 0, 0, 0, billable)
-			lifetimeStore.AddMoved(moved)
-			lifetimeStore.trafficMu.Unlock()
-		} else if lifetimeStore.trafficMu.TryLock() {
-			billable, moved := connect.TakeProxyBandwidthDeltas()
-			lifetimeStore.Add(0, 0, 0, 0, 0, 0, billable)
-			lifetimeStore.AddMoved(moved)
-			lifetimeStore.trafficMu.Unlock()
+	proxyWorkersStopped := true
+	if isHotSwapDraining.Load() {
+		proxyWorkersStopped = waitForProxyWorkers(2 * time.Second)
+		if !proxyWorkersStopped {
+			tlog("[metrics] proxy workers did not stop within 2s before final bandwidth sample\n")
 		}
-		lifetimeStore.Flush()
+	}
+	if lifetimeStore != nil {
+		deadline := time.Now().Add(waitTimeout)
+		sampled := false
+		for time.Until(deadline) > 0 {
+			if lifetimeStore.trafficMu.TryLock() {
+				if lifetimeStore.mu.TryLock() {
+					billable, moved := connect.TakeProxyBandwidthDeltas()
+					lifetimeStore.BillableBytes += billable
+					lifetimeStore.MovedBytes += moved
+					if billable != 0 || moved != 0 {
+						lifetimeStore.dirty = true
+					}
+					lifetimeStore.mu.Unlock()
+					sampled = true
+				}
+				lifetimeStore.trafficMu.Unlock()
+			}
+			if sampled {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !sampled {
+			// The collector still holds trafficMu, so a sample or a reset is in
+			// flight. Waiting it out past the deadline would drop the final
+			// process-local bytes entirely, so take them under the store mutex
+			// alone: the deltas are consumed once either way, and the only cost
+			// is that a reset racing this sample could attribute them to the era
+			// that just ended.
+			retry := time.Now().Add(waitTimeout)
+			for time.Until(retry) > 0 {
+				if lifetimeStore.mu.TryLock() {
+					billable, moved := connect.TakeProxyBandwidthDeltas()
+					lifetimeStore.BillableBytes += billable
+					lifetimeStore.MovedBytes += moved
+					if billable != 0 || moved != 0 {
+						lifetimeStore.dirty = true
+					}
+					lifetimeStore.mu.Unlock()
+					sampled = true
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		if !sampled {
+			tlog("[metrics] skipped final bandwidth sample: store is busy\n")
+		}
+		// The sample loop can consume the whole deadline when the collector holds
+		// the store, so the flush gets its own bound rather than a negative one.
+		flushWait := time.Until(deadline)
+		if flushWait <= 0 {
+			flushWait = waitTimeout
+		}
+		if !lifetimeStore.FlushTimeout(flushWait) {
+			tlog("[metrics] lifetime store did not flush within %s before exit\n", waitTimeout)
+		}
 	}
 	connect.SetNATClientObserver(nil)
 	if !waitForClientIdentityService(waitTimeout) {
@@ -1684,10 +1749,10 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 			}
 		}
 
-		// All-time rollup line (only once something changed since last tick).
-		a1, a2, a3, a4, a5, a6, a7 := lifetimeStore.Snapshot()
-		lifeSince, lifeApprox := lifetimeStore.Started()
-		trafficSince, trafficApprox, trafficEpoch := lifetimeStore.trafficLogState()
+		// All-time rollup line (only once something changed since the last
+		// printed line, and at most once a minute).
+		rollup, lifeSince, lifeApprox, trafficSince, trafficApprox, trafficEpoch := lifetimeStore.RollupSnapshot()
+		a1, a2, a3, a4, a5, a6, a7 := rollup[0], rollup[1], rollup[2], rollup[3], rollup[4], rollup[5], rollup[6]
 		current := lifetimeLogState{counters: [7]uint64{a1, a2, a3, a4, a5, a6, a7}, trafficSince: trafficSince, trafficApprox: trafficApprox, epoch: trafficEpoch}
 		if current.shouldLog(lifetimeLog, true) {
 			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s\n",
@@ -4658,6 +4723,7 @@ func provide(opts docopt.Opts) {
 		// ALWAYS start the native [direct] connection as proxy[0].
 		// We run this exactly like a proxy so it registers in telemetry and earns bandwidth.
 		wg.Add(1)
+		proxyWorkerWG.Add(1)
 		nativeCtx, nativeCancel := context.WithCancel(ctx)
 		// Register nativeCancel in the reloader's cancelMap under the special
 		// key "direct" so reload() can hot-toggle it via `provider direct off|on`.
@@ -4667,6 +4733,7 @@ func provide(opts docopt.Opts) {
 		directStartupDone = make(chan struct{})
 		go connect.HandleError(func() {
 			defer close(directStartupDone) // first defer = runs last (LIFO)
+			defer proxyWorkerWG.Done()
 			defer wg.Done()
 			defer nativeCancel()
 			// Clean up cancelMap entry AFTER UnregisterProxy so stale-unregister
@@ -4741,7 +4808,9 @@ func provide(opts docopt.Opts) {
 			baseDelay := sched.Delay
 			staggerDuration := sched.Stagger
 			wg.Add(1)
+			proxyWorkerWG.Add(1)
 			go connect.HandleError(func() {
+				defer proxyWorkerWG.Done()
 				defer wg.Done()
 				defer unregisterProxyIfCurrent(key, launchGen, stableID)
 				defer proxyCancel()

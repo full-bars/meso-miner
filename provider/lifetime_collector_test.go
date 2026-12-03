@@ -441,6 +441,11 @@ func TestHotswapDrainFlushesLifetimeAndClients(t *testing.T) {
 	drainCtx, endDrain := context.WithCancel(context.Background())
 	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid())
 	endDrain()
+	t.Cleanup(func() {
+		if !waitForHotswapDrain(15 * time.Second) {
+			t.Log("hotswap drain did not stop before test cleanup")
+		}
+	})
 
 	if !waitForHotswapDrain(5 * time.Second) {
 		t.Fatal("waitForHotswapDrain timed out")
@@ -547,6 +552,43 @@ func TestHotswapDrainSamplesAfterProviderWorkersStop(t *testing.T) {
 	}
 	if _, moved := loadLifetimeMetrics(lp).TrafficTotals(); moved != 700 {
 		t.Fatalf("moved after drain = %d, want 700", moved)
+	}
+}
+
+// A collector stuck holding trafficMu must not cost the exit path its final
+// process-local bytes: the sample falls back to the store mutex alone, and the
+// flush still gets a usable bound after the sample loop spent the deadline.
+func TestFlushLifetimeOnExitSamplesWhileCollectorHoldsTrafficMu(t *testing.T) {
+	_, _, lp := setupLifetimeCollectorTest(t)
+	oldStore := lifetimeStore
+	lifetimeStore = loadLifetimeMetrics(lp)
+	t.Cleanup(func() { lifetimeStore = oldStore })
+	lifetimeCollectorMu.Lock()
+	oldCollDone := lifetimeCollectorDone
+	lifetimeCollectorDone = make(chan struct{}) // never closed: the collector never stops
+	lifetimeCollectorMu.Unlock()
+	t.Cleanup(func() {
+		lifetimeCollectorMu.Lock()
+		lifetimeCollectorDone = oldCollDone
+		lifetimeCollectorMu.Unlock()
+	})
+
+	connect.RegisterProxy(77002, "10.1.1.1:1080", "10.1.1.1:1080")
+	bw := connect.RegisterProxyBandwidth(77002)
+	defer connect.UnregisterProxy(77002)
+	bw.BillableRx.Add(50)
+
+	// The stalled collector holds the reset-ordering lock for the whole exit.
+	lifetimeStore.trafficMu.Lock()
+
+	start := time.Now()
+	flushLifetimeAndClientsOnExit(100 * time.Millisecond)
+	lifetimeStore.trafficMu.Unlock()
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("flushLifetimeAndClientsOnExit took %v, expected a bounded wait", elapsed)
+	}
+	if b, _ := loadLifetimeMetrics(lp).TrafficTotals(); b != 50 {
+		t.Fatalf("billed = %d, want the 50 bytes preserved despite the busy collector", b)
 	}
 }
 
