@@ -3,6 +3,10 @@
 ### Fixed
 
 - **Control connection family fallback.** A name lookup that times out no longer counts against IPv4 or IPv6, and Windows unreachable network and host errors now do.
+
+- **Lifetime counters survive stale records.** A stale store written during a handoff no longer replaces committed counters or revives traffic from an older reset.
+- **Client identity reset recovery.** A reset retries clearing old identities if the data file could not be replaced after publishing its reset generation.
+
 - **`provider proxy remove-dead --degraded=<duration>` is accepted.** The help text offers a duration on the flag, but the command line parser refused that spelling. Only the bare flag worked, and it always used the 24 hour default. The command now takes the duration and removes degraded proxies older than it.
 - **A removed proxy leaves `proxy.state` at once.** `proxy remove-dead` edited the proxy file, the internal config or the URL cache but left the state entry for a later reload, and no reload runs while the provider is stopped. `proxy refresh` kept listing the removed proxy. Removal now drops the entry as part of the same command. Pressure shedding keeps it, because a shed proxy can come back with its ID and history.
 - **Blocklist sync and data set versions.** The upstream tables now assign their generation time to `blockerEmbeddedVersion` from `init`. The decoder did not declare that variable, so the format check failed to build and the sync did not commit from 2026-11-29. `ip_blocker.go` now declares it. The generator stamps each data set with `blockerGeneratedVersion`, and `-version-unix` fixes it for reproduction. The sync runs again, and the built-in tables are the upstream tables generated on 2026-11-29. The code for signed network updates of the data set (`ip_blocker_update.go`, `blocker/sign` and the generator flag `-update-out`) is also in. It is inactive because its compiled key is empty.
