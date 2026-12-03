@@ -775,8 +775,10 @@ func (t *clientIdentityTracker) reconcileShardsLocked(disk parsedClientIdentityD
 		t.sinceUnixNano.Store(diskSinceNano)
 		t.resetVersion.Store(disk.resetVersion)
 		next := t.epoch.Load() + 1
+		t.setStaging(next)
 		t.epoch.Store(next)
 		t.startShardEpoch(next)
+		t.setStaging(0)
 	}
 	var byShard [clientIdentityShardCount][]struct {
 		key [32]byte
