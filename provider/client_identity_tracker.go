@@ -304,6 +304,9 @@ func (t *clientIdentityTracker) Observe(id connect.Id, at time.Time) {
 		}
 		entry.digest = digest
 	}
+	if ok && entry.epoch != epoch && entry.latestNano > atNano {
+		atNano = entry.latestNano
+	}
 	if entry.epoch != epoch || atNano > entry.lastNano {
 		entry.lastNano = atNano
 		if entry.epoch != epoch || atNano > entry.latestNano {
@@ -568,6 +571,7 @@ func (t *clientIdentityTracker) startShardEpoch(epoch uint64, resetNano int64) {
 		shard.mu.Lock()
 		shard.epoch = epoch
 		shard.resetCutoff = resetNano
+		maps.DeleteFunc(shard.staged, func(_ [32]byte, at int64) bool { return at <= resetNano })
 		shard.clients = shard.staged
 		shard.recent = maps.Clone(shard.staged)
 		shard.dirty = maps.Clone(shard.staged)

@@ -952,3 +952,30 @@ func TestClientIdentityRecoversDeletedStore(t *testing.T) {
 		t.Fatal("recreated store lost identity state")
 	}
 }
+
+func TestClientIdentityPendingAcrossEpoch(t *testing.T) {
+	base := time.Unix(1000000, 0)
+	path := filepath.Join(t.TempDir(), "identities.json")
+	tr, err := loadClientIdentityTracker(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := connect.Id{1}
+	tr.Observe(id, base.Add(time.Second))
+	tr.Observe(id, base.Add(1900*time.Millisecond))
+	next := tr.epoch.Load() + 1
+	tr.setStaging(next)
+	tr.epoch.Store(next)
+	tr.Observe(id, base.Add(1400*time.Millisecond))
+	tr.startShardEpoch(next, base.UnixNano())
+	if err := tr.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := loadClientIdentityTracker(path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Snapshot(base.Add(time.Hour + 1600*time.Millisecond)); got.Hour != 1 {
+		t.Fatalf("pending observation lost: %+v", got)
+	}
+}
