@@ -396,6 +396,22 @@ func sendSocketRequestTimeout(sockPath string, req controlRequest, timeout time.
 	return sendSocketRequestChecked(sockPath, req, timeout, nil)
 }
 
+// controlRequestUnconfirmed marks a failure that happened after the request was
+// written and before its reply could be read. The provider may already have
+// acted on it, so callers must not report it as a definite failure. Error keeps
+// the underlying message so existing output is unchanged.
+type controlRequestUnconfirmed struct{ err error }
+
+func (e *controlRequestUnconfirmed) Error() string { return e.err.Error() }
+func (e *controlRequestUnconfirmed) Unwrap() error { return e.err }
+
+// controlRequestOutcomeUnknown reports whether err left the request's outcome
+// unknown: it was sent, but no reply proved what the provider did.
+func controlRequestOutcomeUnknown(err error) bool {
+	var unconfirmed *controlRequestUnconfirmed
+	return errors.As(err, &unconfirmed)
+}
+
 // sendSocketRequestChecked is sendSocketRequestTimeout with an optional check
 // on the connection, run after the dial and before anything is sent or read. A
 // failing check abandons the exchange, so a process that is not the one the
@@ -430,13 +446,13 @@ func sendSocketRequestChecked(sockPath string, req controlRequest, timeout time.
 	reader := bufio.NewReader(io.LimitReader(conn, maxSocketResponse+1))
 	line, err := reader.ReadBytes('\n')
 	if err != nil && len(line) == 0 {
-		return controlResponse{}, err
+		return controlResponse{}, &controlRequestUnconfirmed{err: err}
 	}
 	if len(line) > maxSocketResponse {
-		return controlResponse{}, fmt.Errorf("control socket response from %s exceeds %d bytes — refusing (possible hostile socket)", sockPath, maxSocketResponse)
+		return controlResponse{}, &controlRequestUnconfirmed{err: fmt.Errorf("control socket response from %s exceeds %d bytes — refusing (possible hostile socket)", sockPath, maxSocketResponse)}
 	}
 	if err := json.Unmarshal(line, &resp); err != nil {
-		return controlResponse{}, err
+		return controlResponse{}, &controlRequestUnconfirmed{err: err}
 	}
 	resp.Raw = line
 	return resp, nil

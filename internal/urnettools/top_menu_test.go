@@ -105,6 +105,64 @@ func TestTopCtrlCQuitsDuringResetConfirmation(t *testing.T) {
 	}
 }
 
+// silentResetSocket accepts one request and closes without a reply, so the
+// request was delivered but its outcome never came back.
+func silentResetSocket(t *testing.T, sockPath string) {
+	t.Helper()
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		buf := make([]byte, 512)
+		_, _ = conn.Read(buf)
+		conn.Close()
+	}()
+}
+
+func TestTopResetReportsUnconfirmedOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sel  int
+		note string
+	}{
+		{"lifetime", topMenuResetLifetime, "reset unconfirmed: totals may already be cleared"},
+		{"clients", topMenuResetClients, "reset unconfirmed: client history may already be cleared"},
+	} {
+		t.Run(tc.name+" lost reply", func(t *testing.T) {
+			m, _ := menuModel(t)
+			dir := t.TempDir()
+			m.providers[0].StateDir = dir
+			silentResetSocket(t, filepath.Join(dir, "provider.sock"))
+			pressKey(m, 'm')
+			m.menuSel = tc.sel
+			pressSpecial(m, tcellui.KeyEnter)
+			pressKey(m, 'R')
+			if m.menuNote != tc.note {
+				t.Fatalf("note = %q, want %q", m.menuNote, tc.note)
+			}
+		})
+		t.Run(tc.name+" no socket", func(t *testing.T) {
+			m, _ := menuModel(t)
+			// No listener: the request never left, so this is a definite
+			// failure and must not claim the provider may have acted.
+			m.providers[0].StateDir = t.TempDir()
+			pressKey(m, 'm')
+			m.menuSel = tc.sel
+			pressSpecial(m, tcellui.KeyEnter)
+			pressKey(m, 'R')
+			if !strings.HasPrefix(m.menuNote, "reset failed: ") {
+				t.Fatalf("note = %q, want a definite failure", m.menuNote)
+			}
+		})
+	}
+}
+
 func TestTopResetRowsSendGuardedRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name              string

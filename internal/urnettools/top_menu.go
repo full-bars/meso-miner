@@ -191,11 +191,17 @@ func (m *topModel) resetLifetimeClients() {
 		return
 	}
 	resp, err := sendSocketRequestTimeout(filepath.Join(p.StateDir, "provider.sock"), controlRequest{Cmd: "reset_unique_clients", Value: "RESET"}, 500*time.Millisecond)
-	if err != nil {
+	switch {
+	case err != nil && controlRequestOutcomeUnknown(err):
+		// The request reached the provider, so it may have applied the reset
+		// even though no reply came back in time. Repeating it would clear
+		// whatever was collected in between, so say the outcome is unknown.
+		m.menuNote = "reset unconfirmed: client history may already be cleared"
+	case err != nil:
 		m.menuNote = "reset failed: " + err.Error()
-	} else if !resp.OK {
+	case !resp.OK:
 		m.menuNote = "reset failed: " + resp.Error
-	} else {
+	default:
 		m.menuNote = "unique clients reset"
 	}
 }
@@ -207,11 +213,17 @@ func (m *topModel) resetLifetimeTraffic() {
 		return
 	}
 	resp, err := sendSocketRequestTimeout(filepath.Join(p.StateDir, "provider.sock"), controlRequest{Cmd: "reset_lifetime_traffic", Value: "RESET"}, 500*time.Millisecond)
-	if err != nil {
+	switch {
+	case err != nil && controlRequestOutcomeUnknown(err):
+		// The request reached the provider, so the saved totals may already be
+		// cleared. Do not call that a failure: repeating the reset would wipe
+		// the traffic counted since the first one.
+		m.menuNote = "reset unconfirmed: totals may already be cleared"
+	case err != nil:
 		m.menuNote = "reset failed: " + err.Error()
-	} else if !resp.OK {
+	case !resp.OK:
 		m.menuNote = "reset failed: " + resp.Error
-	} else {
+	default:
 		m.menuNote = "lifetime traffic reset"
 	}
 }
