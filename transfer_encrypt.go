@@ -1607,7 +1607,7 @@ func (self *peerEncryptionSession) maybeVerifyPendingPeerIdentityProof(e *tlsHan
 		// established epoch swapped): the only promote path runs above
 		self.manager.peerIdentityChanged()
 	} else {
-		if firstIdentityFailure {
+		if firstIdentityFailure && e.cancel != nil {
 			e.cancel()
 		}
 		if self.manager != nil && firstIdentityFailure {
@@ -1927,7 +1927,7 @@ func (self *peerEncryptionSession) receivePeerIdentityProofForEpoch(payload []by
 		e.pendingPeerIdentityProof = append([]byte(nil), payload...)
 		return true, ""
 	}()
-	if malformed {
+	if malformed && e.cancel != nil {
 		e.cancel()
 	}
 	if !stored {
