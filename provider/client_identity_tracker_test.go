@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,14 +191,20 @@ func TestClientIdentityObserveDoesNotWaitForDiskLock(t *testing.T) {
 		default:
 		}
 	}
-	t.Cleanup(func() { clientIdentityStoreLockAttempt = nil })
-
+	var unlockOnce sync.Once
+	unlock := func() { unlockOnce.Do(lock) }
 	done := make(chan error, 1)
-	go func() { done <- tr.Flush() }()
+	finished := make(chan struct{})
+	t.Cleanup(func() {
+		unlock()
+		<-finished
+		clientIdentityStoreLockAttempt = nil
+	})
+	go func() { defer close(finished); done <- tr.Flush() }()
 	select {
 	case <-atLock:
 	case <-time.After(time.Second):
-		lock()
+		unlock()
 		t.Fatal("flush never reached the store lock")
 	}
 	// Observe must finish even while another process holds the store lock.
@@ -206,10 +213,10 @@ func TestClientIdentityObserveDoesNotWaitForDiskLock(t *testing.T) {
 	select {
 	case <-observed:
 	case <-time.After(time.Second):
-		lock()
+		unlock()
 		t.Fatal("observer blocked by disk lock")
 	}
-	lock()
+	unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
