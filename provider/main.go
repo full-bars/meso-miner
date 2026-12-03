@@ -1675,6 +1675,7 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		var clients uint64
 		serving := 0
 		_, _, _, bw, _ := connect.ProxyHealthSnapshot()
+		relaySampleTime := nowFn()
 		for _, b := range bw {
 			if c := b.Clients.Load(); c > 0 {
 				clients += uint64(c)
@@ -1697,7 +1698,7 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		// Transit visibility: traffic forwarded THROUGH this node to other
 		// peers (as opposed to 🔐 [pqe] which counts tunnels terminating HERE).
 		if clients > 0 && !prevTime.IsZero() {
-			elapsed := now.Sub(prevTime).Seconds()
+			elapsed := relaySampleTime.Sub(prevTime).Seconds()
 			if elapsed < 1 {
 				elapsed = 1
 			}
@@ -1727,7 +1728,7 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 				prevTxPerProxy[key] = b.TotalTx.Load()
 			}
 		}
-		prevTime = now
+		prevTime = relaySampleTime
 	}
 }
 
