@@ -105,9 +105,32 @@ func (self *ProxyBandwidth) addTraffic(base, v6 *atomic.Uint64, count uint64, is
 // flow when a client makes many rapid requests (e.g. browser tabs).
 const clientPresenceGrace = 10 * time.Second
 
+var natClientObserver struct {
+	sync.RWMutex
+	fn func(Id, time.Time)
+}
+
+// SetNATClientObserver sets the observer for NAT source session activity.
+// The callback runs synchronously on the packet path, so it must be fast and
+// must not re-enter the NAT buffer. Passing nil disables future observations;
+// a callback already in flight may still complete.
+func SetNATClientObserver(fn func(Id, time.Time)) {
+	natClientObserver.Lock()
+	natClientObserver.fn = fn
+	natClientObserver.Unlock()
+}
+
+func observeNATClient(id Id, at time.Time) {
+	natClientObserver.RLock()
+	fn := natClientObserver.fn
+	natClientObserver.RUnlock()
+	if fn != nil {
+		fn(id, at)
+	}
+}
+
 func (self *ProxyBandwidth) AddSession(key any, start time.Time) {
 	self.mu.Lock()
-	defer self.mu.Unlock()
 	if self.sessions == nil {
 		self.sessions = make(map[any]time.Time)
 	}
@@ -119,6 +142,10 @@ func (self *ProxyBandwidth) AddSession(key any, start time.Time) {
 	}
 	self.sessions[key] = start
 	self.lastActivity = time.Now()
+	self.mu.Unlock()
+	if path, ok := key.(TransferPath); ok {
+		observeNATClient(path.SourceId, start)
+	}
 }
 
 func (self *ProxyBandwidth) RemoveSession(key any) {

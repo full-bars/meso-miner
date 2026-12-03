@@ -27,6 +27,10 @@ import (
 type lifetimeMetrics struct {
 	mu sync.Mutex
 
+	// Serializes sampling with reset and protects the baseline callback.
+	trafficMu            sync.Mutex
+	resetTrafficBaseline func()
+
 	// Persistent totals (the authoritative numbers).
 	PQEOpens      uint64 `json:"pqe_opens"`
 	ClasOpens     uint64 `json:"clas_opens"`
@@ -35,6 +39,7 @@ type lifetimeMetrics struct {
 	ProxiesRecov  uint64 `json:"proxies_recovered"`
 	ProxiesLost   uint64 `json:"proxies_lost"`
 	BillableBytes uint64 `json:"billable_bytes"`
+	MovedBytes    uint64 `json:"moved_bytes"`
 
 	// Since is when these totals began accumulating, so a log line can say
 	// what "all-time" actually covers. It is written once, when the store is
@@ -46,10 +51,13 @@ type lifetimeMetrics struct {
 	Since       time.Time `json:"since,omitempty"`
 	SinceApprox bool      `json:"since_approx,omitempty"`
 
-	path       string
-	dirty      bool
-	lastFlush  time.Time
-	flushEvery time.Duration
+	path            string
+	dirty           bool
+	committed       [8]uint64
+	trafficEpoch    uint64
+	trafficReanchor bool
+	lastFlush       time.Time
+	flushEvery      time.Duration
 }
 
 // lifetimeMetricsPath returns ~/.urnetwork/lifetime_metrics.json (created on
@@ -66,7 +74,7 @@ func lifetimeMetricsPath() string {
 // unreadable — a corrupt file resets counters rather than blocking the
 // provider; these are operator-visible stats, not consensus state).
 func loadLifetimeMetrics(path string) *lifetimeMetrics {
-	lm := &lifetimeMetrics{path: path, flushEvery: 5 * time.Minute, lastFlush: time.Now(), Since: time.Now()}
+	lm := &lifetimeMetrics{path: path, flushEvery: 30 * time.Second, lastFlush: time.Now(), Since: time.Now()}
 	if path == "" {
 		return lm
 	}
@@ -82,6 +90,8 @@ func loadLifetimeMetrics(path string) *lifetimeMetrics {
 		ProxiesRecov  uint64 `json:"proxies_recovered"`
 		ProxiesLost   uint64 `json:"proxies_lost"`
 		BillableBytes uint64 `json:"billable_bytes"`
+		MovedBytes    uint64 `json:"moved_bytes"`
+		TrafficEpoch  uint64 `json:"traffic_epoch,omitempty"`
 		SavedAt       string `json:"saved_at"`
 		Since         string `json:"since"`
 		SinceApprox   bool   `json:"since_approx"`
@@ -96,6 +106,9 @@ func loadLifetimeMetrics(path string) *lifetimeMetrics {
 	lm.ProxiesRecov = persisted.ProxiesRecov
 	lm.ProxiesLost = persisted.ProxiesLost
 	lm.BillableBytes = persisted.BillableBytes
+	lm.MovedBytes = persisted.MovedBytes
+	lm.trafficEpoch = persisted.TrafficEpoch
+	lm.committed = lm.totalsLocked()
 	// A store written before the field existed keeps its real totals but has
 	// no recorded start: pin the start to now and say so, rather than
 	// claiming a date the numbers do not cover.
@@ -201,9 +214,42 @@ func (lm *lifetimeMetrics) Flush() {
 }
 
 // writeLocked performs the atomic temp+rename write. Caller holds mu.
-func (lm *lifetimeMetrics) writeLocked() error {
+func (lm *lifetimeMetrics) writeLocked() error { return lm.writeMergedLocked(false) }
+
+func (lm *lifetimeMetrics) totalsLocked() [8]uint64 {
+	return [8]uint64{lm.PQEOpens, lm.ClasOpens, lm.ContractsUp, lm.ContractsDeny, lm.ProxiesRecov, lm.ProxiesLost, lm.BillableBytes, lm.MovedBytes}
+}
+
+// writeMergedLocked serializes writers across provider processes and merges only
+// deltas not previously saved by this process. Reset generations prevent an
+// older process from restoring traffic cleared by a newer one.
+func (lm *lifetimeMetrics) writeMergedLocked(reset bool) error {
 	if err := os.MkdirAll(filepath.Dir(lm.path), 0o700); err != nil {
 		return err
+	}
+	release, err := acquireJWTStoreLock(lm.path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	disk := loadLifetimeMetrics(lm.path)
+	local := lm.totalsLocked()
+	merged := disk.totalsLocked()
+	for i := range merged {
+		if i >= 6 && (reset || disk.trafficEpoch != lm.trafficEpoch) {
+			continue
+		}
+		if local[i] >= lm.committed[i] {
+			merged[i] += local[i] - lm.committed[i]
+		}
+	}
+	if reset {
+		merged[6], merged[7] = 0, 0
+		disk.trafficEpoch++
+	}
+	// Preserve the existing start date when another process created the file.
+	if _, err := os.Stat(lm.path); err == nil {
+		lm.Since, lm.SinceApprox = disk.Since, disk.SinceApprox
 	}
 	// A zero Since must stay empty: time.Time marshals its zero value as
 	// year 1, which would come back as an exact start on the next load.
@@ -219,17 +265,21 @@ func (lm *lifetimeMetrics) writeLocked() error {
 		ProxiesRecov  uint64 `json:"proxies_recovered"`
 		ProxiesLost   uint64 `json:"proxies_lost"`
 		BillableBytes uint64 `json:"billable_bytes"`
+		MovedBytes    uint64 `json:"moved_bytes"`
+		TrafficEpoch  uint64 `json:"traffic_epoch,omitempty"`
 		SavedAt       string `json:"saved_at"`
 		Since         string `json:"since,omitempty"`
 		SinceApprox   bool   `json:"since_approx,omitempty"`
 	}{
-		PQEOpens:      lm.PQEOpens,
-		ClasOpens:     lm.ClasOpens,
-		ContractsUp:   lm.ContractsUp,
-		ContractsDeny: lm.ContractsDeny,
-		ProxiesRecov:  lm.ProxiesRecov,
-		ProxiesLost:   lm.ProxiesLost,
-		BillableBytes: lm.BillableBytes,
+		PQEOpens:      merged[0],
+		ClasOpens:     merged[1],
+		ContractsUp:   merged[2],
+		ContractsDeny: merged[3],
+		ProxiesRecov:  merged[4],
+		ProxiesLost:   merged[5],
+		BillableBytes: merged[6],
+		MovedBytes:    merged[7],
+		TrafficEpoch:  disk.trafficEpoch,
 		SavedAt:       time.Now().UTC().Format(time.RFC3339),
 		Since:         sinceValue,
 		SinceApprox:   lm.SinceApprox,
@@ -241,7 +291,16 @@ func (lm *lifetimeMetrics) writeLocked() error {
 	if err := os.WriteFile(tmp, blob, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, lm.path)
+	if err := os.Rename(tmp, lm.path); err != nil {
+		return err
+	}
+	lm.PQEOpens, lm.ClasOpens, lm.ContractsUp, lm.ContractsDeny = merged[0], merged[1], merged[2], merged[3]
+	lm.ProxiesRecov, lm.ProxiesLost, lm.BillableBytes, lm.MovedBytes = merged[4], merged[5], merged[6], merged[7]
+	if !reset && lm.trafficEpoch != disk.trafficEpoch {
+		lm.trafficReanchor = true
+	}
+	lm.committed, lm.trafficEpoch = merged, disk.trafficEpoch
+	return nil
 }
 
 // Snapshot returns a copy of the current totals for logging.
@@ -250,4 +309,72 @@ func (lm *lifetimeMetrics) Snapshot() (pqe, clas, up, deny, recov, lost, bytes u
 	defer lm.mu.Unlock()
 	return lm.PQEOpens, lm.ClasOpens, lm.ContractsUp, lm.ContractsDeny,
 		lm.ProxiesRecov, lm.ProxiesLost, lm.BillableBytes
+}
+
+// AddMoved adds reset-guarded traffic deltas to the persistent total.
+func (lm *lifetimeMetrics) AddMoved(delta uint64) {
+	if delta == 0 {
+		return
+	}
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	lm.MovedBytes += delta
+	lm.dirty = true
+}
+
+func (lm *lifetimeMetrics) TrafficTotals() (billable, moved uint64) {
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	return lm.BillableBytes, lm.MovedBytes
+}
+
+// syncTrafficEpoch observes a reset made by another live process. The caller
+// holds trafficMu, so the collector can reanchor before sampling again.
+func (lm *lifetimeMetrics) syncTrafficEpoch() {
+	if lm.path == "" {
+		return
+	}
+	data, err := os.ReadFile(lm.path)
+	if err != nil {
+		return
+	}
+	var state struct {
+		TrafficEpoch uint64 `json:"traffic_epoch"`
+	}
+	if json.Unmarshal(data, &state) != nil {
+		return
+	}
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	if state.TrafficEpoch != lm.trafficEpoch {
+		if lm.writeMergedLocked(false) != nil {
+			return
+		}
+		lm.dirty = false
+		lm.lastFlush = time.Now()
+	}
+	if lm.trafficReanchor && lm.resetTrafficBaseline != nil {
+		lm.resetTrafficBaseline()
+		lm.trafficReanchor = false
+	}
+}
+
+// ResetTraffic persists the reset before returning, restoring memory on failure.
+func (lm *lifetimeMetrics) ResetTraffic() error {
+	lm.trafficMu.Lock()
+	defer lm.trafficMu.Unlock()
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	if lm.path == "" {
+		return os.ErrInvalid
+	}
+	if err := lm.writeMergedLocked(true); err != nil {
+		return err
+	}
+	lm.dirty = false
+	lm.lastFlush = time.Now()
+	if lm.resetTrafficBaseline != nil {
+		lm.resetTrafficBaseline()
+	}
+	return nil
 }
