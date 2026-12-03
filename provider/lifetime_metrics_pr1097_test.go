@@ -72,12 +72,15 @@ func TestLifetimeOlderProcessAbsoluteWriteKeepsCommittedTotals(t *testing.T) {
 	lm.Flush()
 
 	// The older process rewrites the file from what it knew: a smaller
-	// counter set and an older traffic era.
+	// counter set and an older traffic era. Its own flush stamps the record
+	// with a later saved_at, which is what marks it as a writer behind us
+	// rather than an explicit older store.
 	pr1097RewriteLifetimeDoc(t, path, nil, map[string]any{
 		"pqe_opens":      10,
 		"billable_bytes": 100,
 		"moved_bytes":    4000,
 		"traffic_epoch":  2,
+		"saved_at":       time.Now().UTC().Add(time.Minute).Format(time.RFC3339),
 	})
 
 	lm.Add(1, 0, 0, 0, 0, 0, 0)
