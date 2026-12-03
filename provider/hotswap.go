@@ -776,8 +776,7 @@ func runHotSwapParentHandoff(ctx context.Context, cancel context.CancelFunc, opt
 		recordHotSwapAndFlush()
 		yieldCoordinatorSession()
 		flushRetentionEvents()
-		lifetimeStore.Flush()
-		flushClientIdentities()
+		flushLifetimeAndClientsOnExit(5 * time.Second)
 
 		tlog("⚡ [hotswap] Executing in-place syscall.Exec (container stays up)...\n")
 
