@@ -48,12 +48,18 @@ func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 		mu.Unlock()
 	})
 	defer SetNATClientObserver(nil)
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
 
 	bw := &ProxyBandwidth{}
 	path := TransferPath{SourceId: Id{9}}
 	at := time.Unix(456, 0)
 	go bw.AddSession(path, at)
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("observer did not enter")
+	}
 
 	cleared := make(chan struct{})
 	go func() {
@@ -67,7 +73,7 @@ func TestNATClientObserverClearDrainsInFlight(t *testing.T) {
 	case <-time.After(30 * time.Millisecond):
 	}
 
-	close(release)
+	releaseOnce.Do(func() { close(release) })
 	select {
 	case <-cleared:
 	case <-time.After(time.Second):
