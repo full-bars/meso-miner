@@ -403,6 +403,9 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 		// entries (merged stays s.entries) rather than failing the flush —
 		// loadLocked already snapshotted the corrupt bytes for recovery.
 	}
+	if merged == nil {
+		merged = make(map[string]clientJWTEntry)
+	}
 	// The lock-protected disk reload must not restore entries pruned at load.
 	for key, entry := range merged {
 		if !entry.MintedAt.IsZero() && time.Since(entry.MintedAt) >= clientJWTStaleAfter {

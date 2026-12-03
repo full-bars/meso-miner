@@ -10,6 +10,20 @@ import (
 
 const testClientId = "00000000-0000-0000-0000-000000000001"
 
+func TestClientJWTStorePutAfterNullFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client_jwts.json")
+	store := newClientJWTStore(path)
+	if err := os.WriteFile(path, []byte("null"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put("proxy-1", clientJWTEntry{ClientID: testClientId}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := newClientJWTStore(path).Get("proxy-1"); !ok || got.ClientID != testClientId {
+		t.Fatalf("entry after reload = %+v, present = %v", got, ok)
+	}
+}
+
 func TestClientJWTStoreMissingFile(t *testing.T) {
 	store := newClientJWTStore(filepath.Join(t.TempDir(), "does-not-exist.json"))
 
