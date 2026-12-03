@@ -1687,13 +1687,12 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		// All-time rollup line (only once something changed since last tick).
 		a1, a2, a3, a4, a5, a6, a7 := lifetimeStore.Snapshot()
 		lifeSince, lifeApprox := lifetimeStore.Started()
-		trafficSince, trafficApprox := lifetimeStore.TrafficStarted()
-		_, _, trafficEpoch := lifetimeStore.trafficLogState()
+		trafficSince, trafficApprox, trafficEpoch := lifetimeStore.trafficLogState()
 		current := lifetimeLogState{counters: [7]uint64{a1, a2, a3, a4, a5, a6, a7}, trafficSince: trafficSince, trafficApprox: trafficApprox, epoch: trafficEpoch}
 		if current.shouldLog(lifetimeLog, true) {
-			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s (%s)\n",
+			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s\n",
 				sinceLabel(lifeSince, lifeApprox),
-				a1, a2, a3, a4, a5, a6, fmtBytes(a7), sinceLabel(trafficSince, trafficApprox))
+				a1, a2, a3, a4, a5, a6, fmtBytes(a7))
 			lifetimeLog = current
 		}
 

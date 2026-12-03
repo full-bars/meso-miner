@@ -532,5 +532,5 @@ func (s lifetimeLogState) shouldLog(previous lifetimeLogState, due bool) bool {
 func (lm *lifetimeMetrics) trafficLogState() (time.Time, bool, uint64) {
 	lm.mu.Lock()
 	defer lm.mu.Unlock()
-	return lm.TrafficSince, lm.TrafficSinceApprox, lm.trafficEpoch
+	return time.Time{}, false, lm.trafficEpoch
 }
