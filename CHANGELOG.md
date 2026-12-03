@@ -77,6 +77,7 @@
 
 ### Security
 
+- **DTLS library 3.1.14.** The WebRTC path now uses `pion/dtls` 3.1.14. The library release fixes security issues in session resumption, cookie checks and certificate checks.
 - **Stored contract MAC cutover.** The contract verifier now rejects the legacy key-only tag `HMAC(key,"")` after `NetworkEventTimeChangeHmac` (2026-09-01). An attacker without the provide secret could forge that legacy tag. Contracts signed with the current format are unaffected.
 - **DNS carrier bounds.** The DNS carrier now bounds request and response sections (up to 2 questions and 16 answers for carrier traffic, with a 16-question parse ceiling for ordinary DNS), caps fragment sizes, returns an error instead of stalling the worker, and checks section counts before the parser allocates. Ordinary multi-question DNS queries of up to 16 questions still reach the other-DNS handler when one is configured. The pump header label must decode to the full 18 bytes.
 - **Reserved IPv6 range subtraction.** The blocklist feed now subtracts eight more reserved IPv6 ranges (`100:0:0:1::/64`, `2001::/32`, `2001:2::/48`, `2001:10::/28`, `3ffe::/16`, `3fff::/20`, `5f00::/16`, `fec0::/10`) so feed entries that overlap them no longer cover them. This only changes which destinations the feed can exclude.
