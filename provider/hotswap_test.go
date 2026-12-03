@@ -1349,7 +1349,22 @@ func TestHotSwapParentPID1ExecveSamplesLifetimeBeforeFlush(t *testing.T) {
 	oldClientDone := clientIdentityService.done
 	oldClientCancel := clientIdentityService.cancel
 	clientIdentityService.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	clientDone := startClientIdentityServiceWithTracker(ctx, tracker, make(chan time.Time))
+	startLifetimeCollector(ctx)
+	lifetimeCollectorMu.Lock()
+	collectorDone := lifetimeCollectorDone
+	lifetimeCollectorMu.Unlock()
 	t.Cleanup(func() {
+		cancel()
+		for _, done := range []chan struct{}{clientDone, collectorDone} {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Error("worker did not stop during cleanup")
+				return
+			}
+		}
 		ResetHotSwapStateForTest()
 		getpidFunc, execInPlaceFunc, spawnCandidateFunc = origGetpid, origExec, origSpawn
 		lifetimeStore = oldStore
@@ -1364,11 +1379,6 @@ func TestHotSwapParentPID1ExecveSamplesLifetimeBeforeFlush(t *testing.T) {
 		lifetimeCollectorCancel = nil
 		lifetimeCollectorMu.Unlock()
 	})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	startClientIdentityServiceWithTracker(ctx, tracker, make(chan time.Time))
-	startLifetimeCollector(ctx)
 
 	connect.RegisterProxy(77001, "10.9.9.9:1080", "10.9.9.9:1080")
 	bw := connect.RegisterProxyBandwidth(77001)
