@@ -3,6 +3,7 @@ package urnettools
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -96,6 +97,40 @@ func TestProxyScanReplyStaysOutOfANewerMenu(t *testing.T) {
 	m.applyProxyScan(gen, controlResponse{OK: true, Value: "started"}, nil, sameSessionMenu)
 	if m.menuNote != "" {
 		t.Fatalf("a reply from another row wrote menuNote=%q", m.menuNote)
+	}
+}
+
+func TestApplyProxyScanSetsFooterNotice(t *testing.T) {
+	cases := []struct {
+		name string
+		resp controlResponse
+		err  error
+		want string
+	}{
+		{
+			name: "transport error",
+			err:  errors.New("dial failed"),
+			want: "proxy scan: dial failed",
+		},
+		{
+			name: "rejected response",
+			resp: controlResponse{OK: false, Error: "running"},
+			want: "proxy scan: running",
+		},
+		{
+			name: "accepted response",
+			resp: controlResponse{OK: true, Value: "started"},
+			want: "proxy scan started",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := topHeatGridModel(t, tui.DefaultTheme(), 3)
+			m.applyProxyScan(m.gen, tc.resp, tc.err, topScanMenu{})
+			if m.notice != tc.want || !m.noticeActive() {
+				t.Fatalf("notice=%q active=%v, want %q active=true", m.notice, m.noticeActive(), tc.want)
+			}
+		})
 	}
 }
 
