@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLifetimePostStaleRecords(t *testing.T) {
@@ -54,6 +55,47 @@ func TestLifetimePostStaleRecords(t *testing.T) {
 				t.Fatalf("got pqe=%d moved=%d epoch=%d; want %d, 5000, 2", got.PQEOpens, got.MovedBytes, got.trafficEpoch, want)
 			}
 		})
+	}
+}
+
+// A lower traffic epoch that is dated after this process's own last write is
+// a stale flush by a live peer, not an explicit older store, so the committed
+// traffic totals and their start date must survive it.
+func TestLifetimePostLaterStaleWriteIsRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifetime.json")
+	lm := loadLifetimeMetrics(path)
+	lm.Add(15, 0, 0, 0, 0, 0, 0)
+	lm.Flush()
+	if err := lm.ResetTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lm.ResetTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	lm.AddMoved(5000)
+	lm.Flush()
+
+	zero, epoch := uint64(0), uint64(1)
+	stale := persistedLifetimeMetrics{
+		PQEOpens:     10,
+		MovedBytes:   &zero,
+		TrafficEpoch: &epoch,
+		SavedAt:      time.Now().UTC().Add(time.Minute).Format(time.RFC3339),
+	}
+	blob, err := json.Marshal(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, blob, 0600); err != nil {
+		t.Fatal(err)
+	}
+	lm.Add(1, 0, 0, 0, 0, 0, 0)
+	lm.Flush()
+
+	got := loadLifetimeMetrics(path)
+	if got.PQEOpens != 16 || got.MovedBytes != 5000 || got.trafficEpoch != 2 {
+		t.Fatalf("got pqe=%d moved=%d epoch=%d; want 16, 5000, 2",
+			got.PQEOpens, got.MovedBytes, got.trafficEpoch)
 	}
 }
 
