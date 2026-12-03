@@ -5,7 +5,7 @@
 - **Control connection family fallback.** A name lookup that times out no longer counts against IPv4 or IPv6, and Windows unreachable network and host errors now do.
 - **Proxy removal reports reload failures.** Removing proxies now writes the reload trigger immediately, so a failed write restores forgotten state for retry.
 
-- **Lifetime counters survive stale records.** A stale store written during a handoff no longer replaces committed counters or revives traffic from an older reset.
+- **Lifetime counters survive stale records.** A stale store written during a handoff no longer replaces committed counters or revives traffic from an older reset. A record written before the running process's own last save is still read as an explicit store, so a legacy file or an older backup keeps its totals. Restoring a lower lifetime store from a backup needs every provider process stopped first: while one runs, the higher counters it already committed stay in place.
 - **Client identity reset recovery.** A reset retries clearing old identities if the data file could not be replaced after publishing its reset generation.
 
 - **`provider proxy remove-dead --degraded=<duration>` is accepted.** The help text offers a duration on the flag, but the command line parser refused that spelling. Only the bare flag worked, and it always used the 24 hour default. The command now takes the duration and removes degraded proxies older than it.
