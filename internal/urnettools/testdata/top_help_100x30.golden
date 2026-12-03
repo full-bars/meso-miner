@@ -10,9 +10,9 @@
 │   0 │ u                switch units between GiB (binary) and GB (decimal)                  │     │
 ╰─────│ m                menu: color theme, graph style and heatmap style                    │     │
 ╭ Tota│ K                mouse mode, or keyboard mode to select text                         │     │
-│60 Mi│ c                copy the screen to the clipboard                                    │cl   │
-│     │ S                start a UDP and IPv6 capability scan on the selected provider       │ 0.21│
-│     │ o                show all providers      g  list where goroutines are parked         │     │
+│60 Mi│ c                copy the screen to the clipboard                                    │     │
+│     │ S                start a UDP and IPv6 capability scan on the selected provider       │cl   │
+│     │ o                show all providers      g  list where goroutines are parked         │ 0.21│
 │30 Mi│ a / i / v        alerts / resource gauges / carriers                                 │     │
 │     │ L                enable lingering for the provider's user                            │     │
 │     │ billed, moved    billable and total bytes this session (live v4 / v6: proxy sums)    │─────╯
