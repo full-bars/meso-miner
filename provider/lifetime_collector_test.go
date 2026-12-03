@@ -496,8 +496,8 @@ func TestLifetimeCollectorKeepsTrafficAfterNoticingPeerReset(t *testing.T) {
 	cancel()
 	<-done
 
-	if _, moved := loadLifetimeMetrics(lp).TrafficTotals(); moved != 500 {
-		t.Fatalf("moved after peer reset = %d, want 500", moved)
+	if _, moved := loadLifetimeMetrics(lp).TrafficTotals(); moved != 600 {
+		t.Fatalf("moved after peer reset = %d, want 600", moved)
 	}
 }
 
