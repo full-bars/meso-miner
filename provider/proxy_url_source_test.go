@@ -878,3 +878,33 @@ func TestResolveEffectiveProxyURLMax(t *testing.T) {
 		t.Fatalf("unlimited ceiling: got %d, want 50", v)
 	}
 }
+
+func TestNotifyProxyReloadReportsWriteFailureDuringDebounce(t *testing.T) {
+	withTempHome(t)
+	debounce := writeReloadTriggerDebounce
+	lastReloadTriggerTime.Lock()
+	ts, pending := lastReloadTriggerTime.ts, lastReloadTriggerTime.pending
+	lastReloadTriggerTime.ts = time.Now()
+	lastReloadTriggerTime.pending = true
+	lastReloadTriggerTime.Unlock()
+	writeReloadTriggerDebounce = time.Hour
+	t.Cleanup(func() {
+		writeReloadTriggerDebounce = debounce
+		lastReloadTriggerTime.Lock()
+		lastReloadTriggerTime.ts, lastReloadTriggerTime.pending = ts, pending
+		lastReloadTriggerTime.Unlock()
+	})
+	path, err := proxyReloadPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := notifyProxyReload(); err == nil {
+		t.Fatal("reload write failure was hidden by debounce")
+	}
+}

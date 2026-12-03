@@ -135,14 +135,19 @@ func addCounterTotal(dst *atomic.Int64, v uint64) {
 // false for a HotSwap candidate: while the parent is still serving, the
 // candidate must not become a second writer. The flush starts at takeover, see
 // startMetricsCountersAfterTakeover. Safe to call more than once.
+//
+// Registration stays outside the once: it is a map assign that also applies any
+// pending totals, so repeating it is free, and a registry emptied by
+// ResetMetricsPersistForTesting would otherwise never see this source again in
+// the process. Only the store path, restore and log line run once.
 func initMetricsCountersPersistence(startFlush bool) {
+	connect.RegisterPersistentCounterSource(connect.PersistentCounterSource{
+		Name:     "provider",
+		Snapshot: providerMetricCounters,
+		Restore:  restoreProviderMetricCounters,
+		Raise:    raiseProviderMetricCounters,
+	})
 	providerMetricsInitOnce.Do(func() {
-		connect.RegisterPersistentCounterSource(connect.PersistentCounterSource{
-			Name:     "provider",
-			Snapshot: providerMetricCounters,
-			Restore:  restoreProviderMetricCounters,
-			Raise:    raiseProviderMetricCounters,
-		})
 		path := metricsCountersStorePath()
 		if path == "" {
 			tlog("[metrics] counter persistence disabled: no provider state directory\n")

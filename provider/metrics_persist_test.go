@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/urnetwork/connect"
 )
 
 // snapshotProviderCounters saves the provider counters this package persists
@@ -264,5 +266,41 @@ func TestInitMetricsCountersPersistenceWritesStore(t *testing.T) {
 	}
 	if _, ok := file.Counters["h1"]; !ok {
 		t.Errorf("counters block missing h1: %v", file.Counters)
+	}
+}
+
+// TestInitMetricsCountersPersistenceReregistersAfterReset pins the wiring that a
+// test-only reset breaks in production shape: ResetMetricsPersistForTesting
+// empties the persistent-source registry, and a registration performed once per
+// process would never come back, so every later store write would silently lose
+// the provider's extras.
+func TestInitMetricsCountersPersistenceReregistersAfterReset(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	// Fire the once-guarded path, then wipe the registry the way the lifetime
+	// collector tests do to simulate a fresh process.
+	initMetricsCountersPersistence(false)
+	connect.ResetMetricsPersistForTesting()
+	t.Cleanup(connect.ResetMetricsPersistForTesting)
+
+	IncrControlCmd("get")
+	initMetricsCountersPersistence(true)
+	flushMetricsCountersOnExit()
+
+	path := filepath.Join(home, ".urnetwork", "metrics_counters.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("store not written: %v", err)
+	}
+	var file struct {
+		Extras map[string]map[string]uint64 `json:"extras"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("store does not parse: %v", err)
+	}
+	if got := file.Extras["provider"]["control_commands.get"]; got < 1 {
+		t.Errorf("control_commands.get = %d, want >= 1; the provider source is not registered", got)
 	}
 }

@@ -202,8 +202,103 @@ func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
 	m.showPeaks = false
 	m.showFamilyRates = false
 	m.showFamilyBytes = false
+	m.showLifetimeTraffic = false
+	m.uniqueClientRows = 0
+	hasReason := false
+	if m.snap != nil {
+		_, _, hasReason = m.snap.whyRow()
+	}
+	// On a short screen Now gives up spare rows so that Resources shows every
+	// figure. It never shrinks below what it must draw: its fixed rows, the
+	// restart banner and the state reason. The optional rows below only take
+	// what is left after both.
+	fitNow := func(rows int) int {
+		need := 6 // current, 1m, 5m, clients, sessions, pressure
+		if m.hasTraffic() {
+			need = 11
+		}
+		if hasReason {
+			_, text, _ := m.snap.whyRow()
+			need += 1 + len(wrapText(text, max(0, cols[1].W-2), 2, th.ASCII))
+		} else if m.snap != nil && m.snap.RestartPending {
+			need++
+		}
+		return max(min(rows, cols[1].H-resRows), min(rows, need+2))
+	}
+	nowRows = fitNow(nowRows)
+	lifetimeRows := 0
 	if m.hasTraffic() {
-		nowRows = topNowRowsTraffic
+		nowRows = fitNow(topNowRowsTraffic)
+		if m.snap.Traffic.LifetimeBillableBytes != nil {
+			lifetimeRows++
+		}
+		if m.snap.Traffic.LifetimeTotalBytes != nil {
+			lifetimeRows++
+		}
+		if lifetimeRows > 0 {
+			if hasReason {
+				// Expand for lifetime totals only if the other panels can still fit;
+				// otherwise hide them so the state reason stays visible.
+				reserved := resRows
+				if m.hasExtender() {
+					reserved += m.extenderRows()
+				}
+				if m.hasInternals() {
+					reserved += topInternalsRows
+				}
+				if cols[1].H >= nowRows+lifetimeRows+reserved {
+					nowRows += lifetimeRows
+					m.showLifetimeTraffic = true
+				}
+			} else {
+				// Without a state reason, the two rows reserved for it hold the
+				// lifetime totals without growing Now or clipping RestartPending.
+				used := 11 // 6 rate rows, billed, moved, clients, sessions, pressure
+				if m.snap.RestartPending {
+					used++
+				}
+				actualNowH := min(nowRows, cols[1].H-topMinBoxRows)
+				if actualNowH-2-used >= lifetimeRows {
+					m.showLifetimeTraffic = true
+				}
+			}
+		}
+	}
+	if m.snap != nil && m.snap.UniqueClients != nil {
+		// Fit unique clients without pushing any lower side panel out of
+		// the column.
+		reserved := resRows
+		if m.hasExtender() {
+			reserved += m.extenderRows()
+		}
+		if m.hasInternals() {
+			reserved += topInternalsRows
+		}
+		switch {
+		case cols[1].H >= nowRows+2+reserved:
+			m.uniqueClientRows = 2
+			nowRows += 2
+		case cols[1].H >= nowRows+1+reserved:
+			m.uniqueClientRows = 1
+			nowRows++
+		case !m.snap.RestartPending && !hasReason:
+			// Without a state reason or restart banner, reuse one spare
+			// interior row inside Now so compact unique clients still fit
+			// on short screens without clipping Resources.
+			used := 6 // current, 1m, 5m, clients, sessions, pressure
+			if m.hasTraffic() {
+				used = 11
+				if m.showLifetimeTraffic {
+					used += lifetimeRows
+				}
+			}
+			actualNowH := min(nowRows, cols[1].H-topMinBoxRows)
+			if actualNowH-2-used >= 1 {
+				m.uniqueClientRows = 1
+			}
+		}
+	}
+	if m.hasTraffic() {
 		// Reserve whatever Extender height fits without the optional split rows
 		// so adding v4 / v6 rows never pushes Extender or Resources off screen.
 		baseExt := 0
@@ -1155,12 +1250,18 @@ func (m *topModel) drawNow(b *tui.Buffer) {
 			y = m.kvFamilySplit(b, y, billedText, float64(fb.billableV4), float64(fb.billableV6), familyLiveRowKeys, tui.Bytes,
 				familyStyle(float64(fb.billableV4), v4Base), familyStyle(float64(fb.billableV6), v6Base))
 		}
+		if m.showLifetimeTraffic && tr.LifetimeBillableBytes != nil {
+			row(" lifetime", tui.Bytes(float64(*tr.LifetimeBillableBytes)), tui.Style{})
+		}
 		movedText := tui.Bytes(float64(tr.TotalBytes))
 		row("moved", movedText, tui.Style{})
 		if m.showFamilyBytes && m.liveFamilyBytes.ok {
 			fb := m.liveFamilyBytes
 			y = m.kvFamilySplit(b, y, movedText, float64(fb.totalV4), float64(fb.totalV6), familyLiveRowKeys, tui.Bytes,
 				familyStyle(float64(fb.totalV4), v4Base), familyStyle(float64(fb.totalV6), v6Base))
+		}
+		if m.showLifetimeTraffic && tr.LifetimeTotalBytes != nil {
+			row(" lifetime", tui.Bytes(float64(*tr.LifetimeTotalBytes)), tui.Style{})
 		}
 		if m.showPeaks {
 			m.drawPeaks(b, y)
@@ -1172,6 +1273,15 @@ func (m *topModel) drawNow(b *tui.Buffer) {
 		row("5m avg", tui.Rate(s.Rate.Avg5mBps), tui.Style{})
 	}
 	row("clients", strconv.Itoa(s.Clients), tui.Style{})
+	if u := s.UniqueClients; u != nil {
+		switch m.uniqueClientRows {
+		case 2:
+			row("uniq all", strconv.Itoa(u.Lifetime), tui.Style{})
+			row("1h / 24h", fmt.Sprintf("%d / %d", u.Hour, u.Day), tui.Style{})
+		case 1:
+			row("uniq", fmt.Sprintf("%d (%d/%d)", u.Lifetime, u.Hour, u.Day), tui.Style{})
+		}
+	}
 	row("sessions", fmt.Sprintf("%d pqe / %d cl", s.Sessions.PQE, classicalSessions(s.Clients, s.Sessions.PQE, s.Sessions.Classical)), tui.Style{})
 	tui.DrawBar(b.Sub(tui.Rect{Y: y, W: b.Width(), H: 1}), tui.Bar{
 		Label: "pressure", LabelWidth: topKeyColumn - 1, Value: fmt.Sprintf("%.2f", s.Pressure), Frac: s.Pressure,

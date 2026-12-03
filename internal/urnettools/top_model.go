@@ -246,12 +246,14 @@ type topModel struct {
 	// the highest rates since start, and showPeaks says the Now panel had the
 	// rows for them this frame. showFamilyRates and showFamilyBytes say whether
 	// the Now panel had room for the v4 / v6 rate and byte rows this frame.
-	winLevel        int
-	winRing         topGraphRing
-	peaks           topPeaks
-	showPeaks       bool
-	showFamilyRates bool
-	showFamilyBytes bool
+	winLevel            int
+	winRing             topGraphRing
+	peaks               topPeaks
+	showPeaks           bool
+	showFamilyRates     bool
+	showFamilyBytes     bool
+	showLifetimeTraffic bool
+	uniqueClientRows    int
 
 	// The steady axis of each graph: one pair for the provider's own history
 	// and one per graph window, so a level change does not carry a scale.
@@ -321,10 +323,11 @@ type topModel struct {
 	settingsPath string
 	// logoSetting is the ui.logo value read from the settings file. top does
 	// not change it, but a save rewrites the whole file, so it is written back.
-	logoSetting *bool
-	menu        bool
-	menuSel     int
-	menuNote    string
+	logoSetting          *bool
+	menu                 bool
+	menuSel              int
+	menuNote             string
+	resetLifetimeConfirm bool
 
 	// mouse is on in Mouse Mode, where the terminal reports clicks and hover to
 	// top, and off in Keyboard Mode, where the terminal keeps them so its own
@@ -453,6 +456,7 @@ func (m *topModel) triggerProxyScan() {
 // it was asked from apart from one opened since.
 func (m *topModel) openMenu() {
 	m.menuSession++
+	m.resetLifetimeConfirm = false
 	m.menu, m.help, m.menuNote = true, false, ""
 }
 

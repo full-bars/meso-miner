@@ -72,11 +72,19 @@ const (
 var (
 	// ErrNoNotifySocket indicates that systemd's NOTIFY_SOCKET is not present.
 	ErrNoNotifySocket = errors.New("NOTIFY_SOCKET not set")
+
+	// hotswapReloadQuiesceTimeout bounds the drain's wait for an in-flight
+	// proxy reload, so a reload stalled inside its held section cannot stop
+	// the parent from reaching its final flush and exit branches.
+	hotswapReloadQuiesceTimeout = 5 * time.Second
 )
 
 var (
 	// isHotSwapDraining tracks whether this process is currently draining in-flight streams.
 	isHotSwapDraining atomic.Bool
+
+	hotswapDrainMu   sync.Mutex
+	hotswapDrainDone chan struct{}
 
 	// hotSwapLock guards against concurrent hot-swap operations in the same process.
 	hotSwapLock sync.Mutex
@@ -219,15 +227,70 @@ func handoffBatonSendTakeover(session *HotswapParentSession, parentPID, childPID
 	return nil
 }
 
+// hotswapWorkersWait bounds how long a draining parent waits for its provider
+// workers before the final lifetime sample. It has to leave main() enough of
+// its drain wait to cover the flushes that follow.
+const hotswapWorkersWait = 5 * time.Second
+
+var (
+	providerWorkersMu   sync.Mutex
+	providerWorkersDone chan struct{}
+)
+
+// trackProviderWorkers registers a run's provider workers. The returned
+// function reports that they have all stopped.
+func trackProviderWorkers() (stopped func()) {
+	done := make(chan struct{})
+	providerWorkersMu.Lock()
+	providerWorkersDone = done
+	providerWorkersMu.Unlock()
+	return sync.OnceFunc(func() { close(done) })
+}
+
+func waitForProviderWorkers(timeout time.Duration) bool {
+	providerWorkersMu.Lock()
+	done := providerWorkersDone
+	providerWorkersMu.Unlock()
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
 // handoffDrainParent runs the common graceful-drain-then-exit logic shared by
 // both the Windows baton handoff and the Unix systemd handoff. It monitors the
 // candidate's liveness during the drain window, flushes retention events, and
 // exits cleanly (or non-zero if the candidate dies prematurely).
+func waitForHotswapDrain(timeout time.Duration) bool {
+	hotswapDrainMu.Lock()
+	done := hotswapDrainDone
+	hotswapDrainMu.Unlock()
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
 func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session *HotswapParentSession, parentPID int) {
 	isHotSwapDraining.Store(true)
+	done := make(chan struct{})
+	hotswapDrainMu.Lock()
+	hotswapDrainDone = done
+	hotswapDrainMu.Unlock()
 	tlog("⚡ [hotswap] Parent PID %d entering graceful stream drain (max %s)...\n", parentPID, HotSwapDrainTimeout)
 
 	go func() {
+		defer close(done)
 		// Monitor candidate child liveness during drain.
 		//
 		// Only when a real child process backs the session: Wait returns
@@ -262,9 +325,28 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		// window to disk. The successor merges audit.json after takeover,
 		// so this is what carries the parent's final entries forward.
 		forceAuditPersist()
-		lifetimeStore.Flush()
-		isHotSwapDraining.Store(false)
+		flushClientIdentities()
 		cancel()
+		// Prevent a reload already in flight from launching a worker after the
+		// final worker wait has begun. The wait is bounded: a reload that
+		// stalls inside its held section must not keep the parent from the
+		// final flush and its exit branches, so the drain carries on and says
+		// the quiesce did not complete.
+		if reloader := activeProxyReloader.Load(); reloader != nil {
+			reloader.stop()
+			if !reloader.quiesceTimeout(hotswapReloadQuiesceTimeout) {
+				tlog("⚠️ [hotswap] proxy reload still in flight after %s; draining without the quiesce\n", hotswapReloadQuiesceTimeout)
+			}
+		}
+		// Workers still add bytes while they stop, so the final sample waits
+		// for them.
+		if !waitForProviderWorkers(hotswapWorkersWait) {
+			tlog("[hotswap] provider workers did not stop within %s, final lifetime sample may miss traffic\n", hotswapWorkersWait)
+		}
+		// The parent exits through os.Exit, so let the collector and client
+		// tracker take their final samples and persist them before terminating.
+		flushLifetimeAndClientsOnExit(5 * time.Second)
+		isHotSwapDraining.Store(false)
 		if candidateDied {
 			// The candidate already holds MainPID/traffic ownership; it died before
 			// taking over, so no process is left serving. Exit non-zero so systemd
@@ -750,7 +832,7 @@ func runHotSwapParentHandoff(ctx context.Context, cancel context.CancelFunc, opt
 		recordHotSwapAndFlush()
 		yieldCoordinatorSession()
 		flushRetentionEvents()
-		lifetimeStore.Flush()
+		flushLifetimeAndClientsOnExit(5 * time.Second)
 
 		tlog("⚡ [hotswap] Executing in-place syscall.Exec (container stays up)...\n")
 
@@ -835,5 +917,11 @@ func runHotSwapParentHandoff(ctx context.Context, cancel context.CancelFunc, opt
 // ResetHotSwapStateForTest resets draining state and closers for test isolation.
 func ResetHotSwapStateForTest() {
 	isHotSwapDraining.Store(false)
+	hotswapDrainMu.Lock()
+	hotswapDrainDone = nil
+	hotswapDrainMu.Unlock()
+	providerWorkersMu.Lock()
+	providerWorkersDone = nil
+	providerWorkersMu.Unlock()
 	ClearCoordinatorClosers()
 }
