@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- **A late counter write in the same second.** An older provider process that wrote the lifetime store in the same second as its successor could be taken for a restored backup and roll the traffic total back. The store now dates its writes more finely and does not treat a whole second date from that second as older.
 - **Control connection family fallback.** A name lookup that times out no longer counts against IPv4 or IPv6, and Windows unreachable network and host errors now do.
 - **Proxy removal reports reload failures.** Removing proxies now writes the reload trigger immediately, so a failed write restores forgotten state for retry.
 
