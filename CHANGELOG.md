@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Direct peer connections torn down right after setup.** A late "waiting for an offer" message from the same peer could cancel a connection that had just been agreed. The connection now ignores it and still restarts for a peer that really restarted.
+
 - **A late counter write in the same second.** An older provider process that wrote the lifetime store in the same second as its successor could be taken for a restored backup and roll the traffic total back. The store now dates its writes more finely and does not treat a whole second date from that second as older.
 
 - **Proxy removal reports reload failures.** Removing proxies now writes the reload trigger immediately, so a failed write restores forgotten state for retry.
