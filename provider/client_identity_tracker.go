@@ -540,8 +540,10 @@ func (t *clientIdentityTracker) collectDirty() map[[32]byte]int64 {
 	return deltas
 }
 
-func (t *clientIdentityTracker) clearFlushedDirty(deltas map[[32]byte]int64) {
-	if len(deltas) == 0 {
+func (t *clientIdentityTracker) clearFlushedDirty(deltas map[[32]byte]int64, durable bool) {
+	// A rename that committed but whose directory entry did not is not durable
+	// yet: keep the entries dirty so the retry still has them after it lands.
+	if !durable || len(deltas) == 0 {
 		return
 	}
 	var byShard [clientIdentityShardCount][]struct {
@@ -895,7 +897,7 @@ func (t *clientIdentityTracker) syncIdentityLocked(now time.Time, flush bool) (b
 	if flush {
 		t.lastFlush = now
 	}
-	t.clearFlushedDirty(deltas)
+	t.clearFlushedDirty(deltas, writeErr == nil)
 
 	if peerChanged {
 		t.reconcileShardsLocked(disk, resetAdvanced)
