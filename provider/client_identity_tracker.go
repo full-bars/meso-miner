@@ -712,6 +712,26 @@ func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	defer unlock()
 
 	raw, err := os.ReadFile(t.path)
+	if os.IsNotExist(err) {
+		// Recreate the full live state, not just the dirty delta. The store
+		// lock prevents a peer from creating a competing file during this save.
+		disk := parsedClientIdentityData{salt: t.salt, saltHex: t.saltHex,
+			since: time.Unix(0, localSinceNano).UTC(), resetVersion: localResetVersion,
+			clients: make(map[[32]byte]int64)}
+		for i := range t.shards {
+			shard := &t.shards[i]
+			shard.mu.Lock()
+			maps.Copy(disk.clients, shard.clients)
+			shard.mu.Unlock()
+		}
+		hash, err := writeClientIdentityParsed(t.path, disk)
+		if err != nil {
+			return false, err
+		}
+		t.lastDiskHash, t.hasDiskHash, t.lastFlush = hash, true, now
+		t.clearFlushedDirty(disk.clients)
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}
