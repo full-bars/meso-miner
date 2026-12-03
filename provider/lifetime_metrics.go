@@ -141,6 +141,33 @@ func lifetimeRecordPrecedes(p persistedLifetimeMetrics, at time.Time) bool {
 	return !savedAt.After(at)
 }
 
+// lifetimeTimeMatches compares a persisted RFC3339 field with an in-memory
+// time at the precision the format keeps.
+func lifetimeTimeMatches(persisted string, at time.Time) bool {
+	if persisted == "" {
+		return at.IsZero()
+	}
+	parsed, err := time.Parse(time.RFC3339, persisted)
+	if err != nil {
+		return false
+	}
+	return parsed.UTC().Truncate(time.Second).Equal(at.UTC().Truncate(time.Second))
+}
+
+// holdsMerged reports whether the record on disk already carries exactly the
+// totals and dates a flush would write. Such a flush skips the write, so an
+// uncertain-commit retry a peer already completed costs one directory sync.
+func (p persistedLifetimeMetrics) holdsMerged(merged [8]uint64, epoch uint64, since time.Time, sinceApprox bool) bool {
+	if p.MovedBytes == nil || *p.MovedBytes != merged[7] || p.TrafficEpoch == nil || *p.TrafficEpoch != epoch {
+		return false
+	}
+	if p.PQEOpens != merged[0] || p.ClasOpens != merged[1] || p.ContractsUp != merged[2] || p.ContractsDeny != merged[3] ||
+		p.ProxiesRecov != merged[4] || p.ProxiesLost != merged[5] || p.BillableBytes != merged[6] {
+		return false
+	}
+	return p.SinceApprox == sinceApprox && lifetimeTimeMatches(p.Since, since)
+}
+
 type lifetimeDirectorySyncError struct{ err error }
 
 func (e *lifetimeDirectorySyncError) Error() string { return e.err.Error() }
@@ -403,7 +430,7 @@ func (lm *lifetimeMetrics) writeMergedLockedTimeout(reset bool, lockTimeout time
 			return nil
 		}
 	}
-	disk, _, exists, err := readLifetimeMetricsFile(lm.path)
+	disk, diskHash, exists, err := readLifetimeMetricsFile(lm.path)
 	if err != nil {
 		return err
 	}
@@ -460,6 +487,17 @@ func (lm *lifetimeMetrics) writeMergedLockedTimeout(reset bool, lockTimeout time
 	}
 	movedBytes, trafficEpoch := merged[7], diskEpoch
 	savedAt := time.Now().UTC()
+	if exists && disk.holdsMerged(merged, diskEpoch, since, sinceApprox) {
+		// The record on disk is already the merge. Rewriting it would only
+		// duplicate the bytes, and an uncertain-commit retry that a peer
+		// already completed keeps its single directory sync.
+		lm.Since, lm.SinceApprox = since, sinceApprox
+		lm.applyTotalsLocked(merged)
+		lm.committed, lm.trafficEpoch = merged, diskEpoch
+		lm.lastDiskHash = diskHash
+		lm.hasDiskHash = true
+		return nil
+	}
 	blob, err := json.MarshalIndent(persistedLifetimeMetrics{
 		PQEOpens:      merged[0],
 		ClasOpens:     merged[1],
