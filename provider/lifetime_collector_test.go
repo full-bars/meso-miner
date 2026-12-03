@@ -500,3 +500,52 @@ func TestLifetimeCollectorKeepsTrafficAfterNoticingPeerReset(t *testing.T) {
 		t.Fatalf("moved after peer reset = %d, want 500", moved)
 	}
 }
+
+func TestHotswapDrainSamplesAfterProviderWorkersStop(t *testing.T) {
+	_, _, lp := setupLifetimeCollectorTest(t)
+	oldStore := lifetimeStore
+	lifetimeStore = loadLifetimeMetrics(lp)
+	oldExit := exitFunc
+	exited := make(chan int, 1)
+	exitFunc = func(code int) { exited <- code }
+	t.Cleanup(func() {
+		ResetHotSwapStateForTest()
+		exitFunc = oldExit
+		lifetimeStore = oldStore
+	})
+	connect.RegisterProxy(77001, "10.9.9.9:1080", "10.9.9.9:1080")
+	bw := connect.RegisterProxyBandwidth(77001)
+	defer connect.UnregisterProxy(77001)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	startLifetimeCollector(ctx)
+	workersStopped := trackProviderWorkers()
+	drainFinishedEarly := make(chan bool, 1)
+	go func() {
+		defer workersStopped()
+		<-ctx.Done()
+		// A worker that is slow to stop. The timeout only bounds how long a
+		// drain that does not wait gets to finish first.
+		select {
+		case code := <-exited:
+			exited <- code
+			drainFinishedEarly <- true
+		case <-time.After(300 * time.Millisecond):
+			drainFinishedEarly <- false
+		}
+		bw.TotalRx.Add(700)
+	}()
+
+	drainCtx, endDrain := context.WithCancel(context.Background())
+	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid())
+	endDrain()
+	if <-drainFinishedEarly {
+		t.Fatal("drain exited before the provider workers stopped")
+	}
+	if !waitForHotswapDrain(5 * time.Second) {
+		t.Fatal("waitForHotswapDrain timed out")
+	}
+	if _, moved := loadLifetimeMetrics(lp).TrafficTotals(); moved != 700 {
+		t.Fatalf("moved after drain = %d, want 700", moved)
+	}
+}

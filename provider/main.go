@@ -4431,6 +4431,7 @@ func provide(opts docopt.Opts) {
 	}
 
 	var wg sync.WaitGroup
+	workersStopped := trackProviderWorkers()
 
 	// Sentinel goroutine to prevent wg.Wait() from unblocking
 	// if the hot-reloader drops active proxies to zero.
@@ -4915,6 +4916,7 @@ func provide(opts docopt.Opts) {
 	<-ctx.Done()
 	quiesceForRun(ctx, reloader)
 	wg.Wait()
+	workersStopped()
 	// A scan started over the control socket follows this context. Join it
 	// before the final state flushes so its probe results are written while
 	// the process is still alive. stopAndWait cancels and waits without

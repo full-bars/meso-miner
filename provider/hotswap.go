@@ -222,6 +222,41 @@ func handoffBatonSendTakeover(session *HotswapParentSession, parentPID, childPID
 	return nil
 }
 
+// hotswapWorkersWait bounds how long a draining parent waits for its provider
+// workers before the final lifetime sample. It has to leave main() enough of
+// its drain wait to cover the flushes that follow.
+const hotswapWorkersWait = 5 * time.Second
+
+var (
+	providerWorkersMu   sync.Mutex
+	providerWorkersDone chan struct{}
+)
+
+// trackProviderWorkers registers a run's provider workers. The returned
+// function reports that they have all stopped.
+func trackProviderWorkers() (stopped func()) {
+	done := make(chan struct{})
+	providerWorkersMu.Lock()
+	providerWorkersDone = done
+	providerWorkersMu.Unlock()
+	return sync.OnceFunc(func() { close(done) })
+}
+
+func waitForProviderWorkers(timeout time.Duration) bool {
+	providerWorkersMu.Lock()
+	done := providerWorkersDone
+	providerWorkersMu.Unlock()
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
 // handoffDrainParent runs the common graceful-drain-then-exit logic shared by
 // both the Windows baton handoff and the Unix systemd handoff. It monitors the
 // candidate's liveness during the drain window, flushes retention events, and
@@ -288,6 +323,11 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		flushClientIdentities()
 		isHotSwapDraining.Store(false)
 		cancel()
+		// Workers still add bytes while they stop, so the final sample waits
+		// for them.
+		if !waitForProviderWorkers(hotswapWorkersWait) {
+			tlog("[hotswap] provider workers did not stop within %s, final lifetime sample may miss traffic\n", hotswapWorkersWait)
+		}
 		// The parent exits through os.Exit, so let the collector and client
 		// tracker take their final samples and persist them before terminating.
 		flushLifetimeAndClientsOnExit(5 * time.Second)
@@ -864,5 +904,8 @@ func ResetHotSwapStateForTest() {
 	hotswapDrainMu.Lock()
 	hotswapDrainDone = nil
 	hotswapDrainMu.Unlock()
+	providerWorkersMu.Lock()
+	providerWorkersDone = nil
+	providerWorkersMu.Unlock()
 	ClearCoordinatorClosers()
 }
