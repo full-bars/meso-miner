@@ -3,6 +3,7 @@
 ### Fixed
 
 - **Control connection family fallback.** A name lookup that times out no longer counts against IPv4 or IPv6, and Windows unreachable network and host errors now do.
+- **Proxy removal reports reload failures.** Removing proxies now writes the reload trigger immediately, so a failed write restores forgotten state for retry.
 
 - **Lifetime counters survive stale records.** A stale store written during a handoff no longer replaces committed counters or revives traffic from an older reset.
 - **Client identity reset recovery.** A reset retries clearing old identities if the data file could not be replaced after publishing its reset generation.
