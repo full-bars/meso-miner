@@ -1597,8 +1597,8 @@ func runLifetimeCollectorWithClock(ctx context.Context, ticks <-chan time.Time, 
 }
 
 // lifetimeEpochSyncInterval bounds how long this process can miss a traffic
-// reset made by another one. What it moved in that time cannot be split at the
-// reset and is discarded, so this is shorter than the sample interval.
+// reset made by another one. Untaken traffic cannot be split at the reset,
+// so it is attributed to the new epoch.
 const lifetimeEpochSyncInterval = time.Second
 
 func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan time.Time, nowFn func() time.Time, done chan struct{}) {
