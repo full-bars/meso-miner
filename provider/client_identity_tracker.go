@@ -680,6 +680,11 @@ func (t *clientIdentityTracker) reconcileFromDiskLocked() error {
 	return nil
 }
 
+// clientIdentityStoreLockAttempt, when set, runs just before a flush takes the
+// cross-process store lock. Tests use it to start a concurrent Observe only
+// once the flush is about to block on that lock.
+var clientIdentityStoreLockAttempt func()
+
 func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 	deltas := t.collectDirty()
 	localSinceNano := t.sinceUnixNano.Load()
@@ -692,6 +697,9 @@ func (t *clientIdentityTracker) flushLocked(now time.Time) (bool, error) {
 		}
 	}
 
+	if hook := clientIdentityStoreLockAttempt; hook != nil {
+		hook()
+	}
 	unlock, err := acquirePendingOverridesLock(t.path)
 	if err != nil {
 		return false, err

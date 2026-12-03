@@ -165,12 +165,33 @@ func TestClientIdentityObserveDoesNotWaitForDiskLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A pending delta makes the flush go on to the store lock instead of
+	// returning early on an unchanged file.
+	tr.Observe(connect.Id{0}, now.Add(500*time.Millisecond))
 	lock, err := acquirePendingOverridesLock(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Signal the moment the flush is about to block on the store lock, so the
+	// concurrent Observe starts only after that point. The timeouts below are
+	// failure bounds, not synchronization.
+	atLock := make(chan struct{}, 1)
+	clientIdentityStoreLockAttempt = func() {
+		select {
+		case atLock <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { clientIdentityStoreLockAttempt = nil })
+
 	done := make(chan error, 1)
 	go func() { done <- tr.Flush() }()
+	select {
+	case <-atLock:
+	case <-time.After(time.Second):
+		lock()
+		t.Fatal("flush never reached the store lock")
+	}
 	// Observe must finish even while another process holds the store lock.
 	observed := make(chan struct{})
 	go func() { tr.Observe(connect.Id{1}, now.Add(time.Second)); close(observed) }()
@@ -184,7 +205,7 @@ func TestClientIdentityObserveDoesNotWaitForDiskLock(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if got := tr.Snapshot(now.Add(time.Second)); got.Lifetime != 1 {
+	if got := tr.Snapshot(now.Add(time.Second)); got.Lifetime != 2 {
 		t.Fatalf("lost concurrent observation: %+v", got)
 	}
 	if err := tr.Flush(); err != nil {
@@ -194,7 +215,7 @@ func TestClientIdentityObserveDoesNotWaitForDiskLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.Snapshot(now.Add(time.Second)); got.Lifetime != 1 {
+	if got := loaded.Snapshot(now.Add(time.Second)); got.Lifetime != 2 {
 		t.Fatalf("concurrent observation not persisted: %+v", got)
 	}
 }
