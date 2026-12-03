@@ -55,18 +55,27 @@ func TestClientIdentityServiceRespectsIntervalAndFlushesOnShutdown(t *testing.T)
 	clientIdentityService.Lock()
 	oldTracker := clientIdentityService.tracker
 	oldDone := clientIdentityService.done
+	oldCancel := clientIdentityService.cancel
 	clientIdentityService.Unlock()
-	t.Cleanup(func() {
-		connect.SetNATClientObserver(nil)
-		clientIdentityService.Lock()
-		clientIdentityService.tracker = oldTracker
-		clientIdentityService.done = oldDone
-		clientIdentityService.Unlock()
-	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	ticks := make(chan time.Time)
 	done := startClientIdentityServiceWithTracker(ctx, tracker, ticks)
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("client identity service did not stop during cleanup")
+			return
+		}
+		connect.SetNATClientObserver(nil)
+		clientIdentityService.Lock()
+		clientIdentityService.tracker = oldTracker
+		clientIdentityService.done = oldDone
+		clientIdentityService.cancel = oldCancel
+		clientIdentityService.Unlock()
+	})
 
 	tracker.Observe(connect.Id{9}, t0.Add(10*time.Second))
 	// Two short ticks inside the 5-minute flush window must not write disk.
