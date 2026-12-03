@@ -64,7 +64,6 @@ type lifetimeMetrics struct {
 	lastDiskHash    [32]byte
 	hasDiskHash     bool
 	uncertainCommit bool // rename succeeded but the directory sync failed
-	pendingReset    bool // the visible reset has not yet been acknowledged
 }
 
 type persistedLifetimeMetrics struct {
@@ -483,11 +482,6 @@ func (lm *lifetimeMetrics) syncUncertainLocked() error {
 		return err
 	}
 	lm.uncertainCommit = false
-	// A pending reset was only waiting on this sync. Once it lands the reset
-	// is durable, so the next ResetTraffic must run a real reset instead of
-	// being taken for the acknowledgement of this one and returning success
-	// with the totals untouched.
-	lm.pendingReset = false
 	return nil
 }
 
@@ -567,6 +561,10 @@ func (lm *lifetimeMetrics) syncTrafficEpoch() {
 }
 
 // ResetTraffic persists the reset before returning, restoring memory on failure.
+// Every request resets. A reset whose directory sync failed is durable after
+// the retry's own sync, but the traffic that accrued since then is still
+// traffic the caller asked to clear: acknowledging the earlier reset instead
+// would report success and leave those totals untouched.
 func (lm *lifetimeMetrics) ResetTraffic() error {
 	lm.trafficMu.Lock()
 	defer lm.trafficMu.Unlock()
@@ -575,26 +573,10 @@ func (lm *lifetimeMetrics) ResetTraffic() error {
 	if lm.path == "" {
 		return os.ErrInvalid
 	}
-	if lm.pendingReset {
-		release, err := acquireJWTStoreLock(lm.path)
-		if err != nil {
-			return err
-		}
-		err = lm.syncUncertainLocked()
-		release()
-		if err != nil {
-			return err
-		}
-		lm.pendingReset = false
-		return nil
-	}
 	err := lm.writeMergedLocked(true)
 	var syncErr *lifetimeDirectorySyncError
 	if err != nil && !errors.As(err, &syncErr) {
 		return err
-	}
-	if syncErr != nil {
-		lm.pendingReset = true
 	}
 	lm.dirty = false
 	lm.lastFlush = time.Now()
