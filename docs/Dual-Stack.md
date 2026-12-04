@@ -110,7 +110,7 @@ A container has only the IPv6 that Docker gives it. The default Docker bridge is
 2. Enable IPv6 on the default bridge in `/etc/docker/daemon.json`, then restart Docker.
 3. Create a network with `docker network create --ipv6` and run the container on it.
 
-The [Docker section of the Extender guide](/full-bars/meso-miner/wiki/Extender#docker) has the `docker run` and Compose examples for all three. They apply to every provider container, with or without the extender role.
+The [Docker section of the Extender guide](https://github.com/full-bars/meso-miner/wiki/Extender#docker) has the `docker run` and Compose examples for all three. They apply to every provider container, with or without the extender role.
 
 Check the result from inside the container:
 
