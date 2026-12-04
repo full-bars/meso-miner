@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **A proxy command no longer exits 75.** `provider proxy remove-source` exited 75 when it could not take the proxy lock. Exit 75 is the supervisor contract for a planned restart or a rejected sign-in, and systemd, OpenRC, the container start scripts and `provide --all-operators` read it. The command exits 83 now, so an operator script can no longer read a lock failure as a restart request. The other proxy subcommand codes keep their per-command meanings, and a test fails if any other exit path uses 75 or 78.
+
 - **Summary lines once a minute.** The `[lifetime]` and `[relay]` lines printed on every 10 second sample. They print at most once a minute, and the relay rate covers the whole minute.
 
 - **Client record privacy.** Client IDs stay in memory and expire after 24 hours of inactivity. Only the count is saved. The provider removes the old client store; an older build can discard the saved count and resume writing its old store. Brien Colwell identified and fixed the issue.
