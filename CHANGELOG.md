@@ -29,6 +29,9 @@
 - **A shared UDP socket is published before its registration.** Registration makes a flow visible to the read poller, which can close it, but the flow stored the socket only after registration. A registration that closed the flow left a flow that pointed at nothing. The socket is stored first and cleared when registration fails.
 - **A wide character clipped at a buffer edge.** When a clone of a view started part way through a wide character, the left half stayed in the clone and drew as a dangling cell. The first cell is blanked now, as the last cell already was at the right edge.
 
+- **Identity reset recovery.** A reset retries clearing old identities when the data file could not be replaced after the reset generation was published, and it retries a failed directory sync.
+- **JWT lock retries stop at the deadline.** A retry loop slept past the shared deadline and tried again. It stops at the deadline now.
+
 ### Security
 
 - **Handshake lifetime and certificate checks.** The optimistic receive path no longer delivers a server flight from a session or an epoch that has closed, or from an epoch that failed its identity check. A contract that commits to a TLS identity refuses a peer chain that is empty or holds an empty certificate before it reads the chain.
