@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Client record privacy.** Client IDs stay in memory and expire after 24 hours of inactivity. Only the count is saved. The provider removes the old client store; an older build can discard the saved count and resume writing its old store. Brien Colwell identified and fixed the issue.
+
 - **Direct peer connections torn down right after setup.** A late "waiting for an offer" message from the same peer could cancel a connection that had just been agreed. The connection now ignores it and still restarts for a peer that really restarted.
 
 - **A late counter write in the same second.** An older provider process that wrote the lifetime store in the same second as its successor could be taken for a restored backup and roll the traffic total back. The store now dates its writes more finely and does not treat a whole second date from that second as older.
@@ -9,8 +11,6 @@
 - **Proxy removal reports reload failures.** Removing proxies now writes the reload trigger immediately, so a failed write restores forgotten state for retry.
 
 - **Lifetime counters survive stale records.** A stale store written during a handoff no longer replaces committed counters or revives traffic from an older reset. A record written before the running process's own last save is still read as an explicit store, so a legacy file or an older backup keeps its totals. Restoring a lower lifetime store from a backup needs every provider process stopped first, because a running process can write the state it has already committed back over the restored file.
-
-- **Client identity reset recovery.** A reset retries clearing old identities if the data file could not be replaced after publishing its reset generation.
 
 - **Required post-quantum encryption mode and window expansion budgets.** Required-mode sessions enforce TLS 1.3 with a post-quantum key-exchange group and fail closed when the TLS config cannot provide one. `ClientSettings.ClientKeyRegistrationRequired` publishes the client identity key through processed out-of-band control, serializes rotations and lets `ApiMultiClientGenerator.NewClient` wait on registration within the same timeout as provide setup; while it is on, `SkipClientKeyPublication` is ignored and logged. Required clients reply over a regular contract (`EncryptionControlUseCompanion` is forced off), because public providers publish no stream key and a companion request would time out. Required mode is fail-closed for the provider pool too: a consumer can be left with no usable provider and no data. A candidate still in flight when the profile turns required mode on is discarded instead of admitted. Multi-client window expansion separates candidate acquisition from pending-ping completion so required-mode providers answering within `TlsTimeout + PingTimeout` are not dropped at `WindowExpandTimeout`, while unresolved evaluations are still cleaned up when a required pass returns; default-mode passes keep their previous wait at `WindowExpandTimeout`, and a ping still pending then is admitted by its late acknowledgement as before.
 - **Control connection family fallback.** A name lookup that times out no longer counts against IPv4 or IPv6, and Windows unreachable network and host errors now do.
@@ -24,7 +24,6 @@
 - **A proxy scan reports its outcome in the `urnet-tools top` footer.** `applyProxyScan` recorded the outcome in the event list and the menu note only, so a scan started with `S` outside the menu, or with the events panel hidden, gave no immediate feedback. All three outcome branches now set the footer notice with the same line they add to the event list.
 - **A shared UDP socket is published before its registration.** Registration makes a flow visible to the read poller, which can close it, but the flow stored the socket only after registration. A registration that closed the flow left a flow that pointed at nothing. The socket is stored first and cleared when registration fails.
 - **A wide character clipped at a buffer edge.** When a clone of a view started part way through a wide character, the left half stayed in the clone and drew as a dangling cell. The first cell is blanked now, as the last cell already was at the right edge.
-- **A flush after a damaged identity store.** When the store was rebuilt after a damaged read and there was no merged map, the flush assigned an upsert into a nil map and panicked. The flush now starts from an empty map.
 
 ### Security
 
