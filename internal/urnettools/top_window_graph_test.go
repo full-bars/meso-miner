@@ -11,9 +11,9 @@ import (
 	"github.com/urnetwork/connect/internal/tui"
 )
 
-// detroitReplies loads a recorded series of traffic replies from a production
+// recordedReplies loads a recorded series of traffic replies from a production
 // provider: the cumulative counters only, one reply a second.
-func detroitReplies(t *testing.T, name string) []LiveTraffic {
+func recordedReplies(t *testing.T, name string) []LiveTraffic {
 	t.Helper()
 	f, err := os.Open(filepath.Join("testdata", name))
 	if err != nil {
@@ -80,8 +80,8 @@ func graphDataColumns(b *tui.Buffer, r tui.Rect) int {
 // timestamp as that index lost its precision in float64 and folded the whole
 // window into one column.
 func TestTopWindowGraphsFillThePlot(t *testing.T) {
-	long := detroitReplies(t, "top_remote_detroit_330s.jsonl")
-	short := detroitReplies(t, "top_remote_detroit_150s.jsonl")
+	long := recordedReplies(t, "top_remote_host_330s.jsonl")
+	short := recordedReplies(t, "top_remote_host_150s.jsonl")
 	for level, name := range []string{"10s", "1m", "5m", "15m"} {
 		replies := short
 		if level >= 2 {
