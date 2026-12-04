@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Summary lines once a minute.** The `[lifetime]` and `[relay]` lines printed on every 10 second sample. They print at most once a minute, and the relay rate covers the whole minute.
+
 - **Client record privacy.** Client IDs stay in memory and expire after 24 hours of inactivity. Only the count is saved. The provider removes the old client store; an older build can discard the saved count and resume writing its old store. Brien Colwell identified and fixed the issue.
 
 - **Direct peer connections torn down right after setup.** A late "waiting for an offer" message from the same peer could cancel a connection that had just been agreed. The connection now ignores it and still restarts for a peer that really restarted.

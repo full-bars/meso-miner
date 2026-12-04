@@ -1705,6 +1705,11 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		defer syncTicker.Stop()
 		syncTicks = syncTicker.C
 	}
+	// Sampling runs every 10s, but the operator-facing [lifetime] and [relay]
+	// lines keep a one-minute cadence: six copies a minute is noise.
+	const logEvery = time.Minute
+	var lastLifetimeLog, lastRelayLog time.Time
+	var relayRx, relayTx uint64
 	for {
 		stopping := false
 		select {
@@ -1757,11 +1762,12 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		rollup, lifeSince, lifeApprox, trafficSince, trafficApprox, trafficEpoch := lifetimeStore.RollupSnapshot()
 		a1, a2, a3, a4, a5, a6, a7 := rollup[0], rollup[1], rollup[2], rollup[3], rollup[4], rollup[5], rollup[6]
 		current := lifetimeLogState{counters: [7]uint64{a1, a2, a3, a4, a5, a6, a7}, trafficSince: trafficSince, trafficApprox: trafficApprox, epoch: trafficEpoch}
-		if current.shouldLog(lifetimeLog, true) {
+		if current.shouldLog(lifetimeLog, relaySampleTime.Sub(lastLifetimeLog) >= logEvery) {
 			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s\n",
 				sinceLabel(lifeSince, lifeApprox),
 				a1, a2, a3, a4, a5, a6, fmtBytes(a7))
 			lifetimeLog = current
+			lastLifetimeLog = relaySampleTime
 		}
 
 		// Transit visibility: traffic forwarded THROUGH this node to other
@@ -1784,10 +1790,22 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 			// carrying its persisted totals does not enter this rate.
 			rxDelta := addProxyDeltas(prevRxPerProxy, curRxByKey)
 			txDelta := addProxyDeltas(prevTxPerProxy, curTxByKey)
-			tlog("🛰️ [relay] as-hop: %d clients via %d proxies — %s in, %s out\n",
-				clients, serving,
-				fmtRate(float64(rxDelta)/elapsed),
-				fmtRate(float64(txDelta)/elapsed))
+			// Accumulate across the faster sampling so the printed rate still
+			// covers a whole minute.
+			relayRx += rxDelta
+			relayTx += txDelta
+			if lastRelayLog.IsZero() || relaySampleTime.Sub(lastRelayLog) >= logEvery {
+				window := relaySampleTime.Sub(lastRelayLog).Seconds()
+				if lastRelayLog.IsZero() || window < 1 {
+					window = elapsed
+				}
+				tlog("🛰️ [relay] as-hop: %d clients via %d proxies — %s in, %s out\n",
+					clients, serving,
+					fmtRate(float64(relayRx)/window),
+					fmtRate(float64(relayTx)/window))
+				lastRelayLog = relaySampleTime
+				relayRx, relayTx = 0, 0
+			}
 		} else {
 			// Idle tick: re-anchor per-proxy rate baselines so bytes moved
 			// during the idle window are not smeared into the next active
