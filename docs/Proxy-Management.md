@@ -223,6 +223,22 @@ urnet-tools self-heal off      # Disable pressure monitoring
 
 ---
 
+## Automated Proxy Audit
+
+Set `URNETWORK_PROXY_AUDIT=1` or run `urnet-tools proxy audit on` to enable automatic parking of unhealthy proxies. Parking also requires hot restart. When either switch is off, the audit observes and logs `would-park` instead. Turning the audit off releases its parked proxies.
+
+```sh
+urnet-tools proxy audit on
+urnet-tools proxy audit status
+urnet-tools proxy audit off
+urnet-tools proxy audit release <addr>
+urnet-tools proxy audit release --all
+```
+
+The audit evaluates grades every five minutes. It uses backoff and safety limits to avoid parking too many proxies at once. See [Hot Restart](https://github.com/full-bars/meso-miner/wiki/Hot-Restart) for the hot restart switch.
+
+---
+
 ## 📊 Monitoring Proxy Health and Traffic
 
 To help you decide which proxies to prune, use the built-in telemetry commands:
