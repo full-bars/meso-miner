@@ -91,7 +91,7 @@ docker run -d --name urfix \
 
 | Env var | Purpose |
 |---|---|
-| `PROXY_URL` | Live proxy list URL, fetched and merged on interval (see [Proxy URL Sources](/full-bars/meso-miner/wiki/Proxy-URL-Sources)) |
+| `PROXY_URL` | Live proxy list URL, fetched and merged on interval (see [Proxy URL Sources](https://github.com/full-bars/meso-miner/wiki/Proxy-URL-Sources)) |
 | `URNETWORK_PROXY_BENCHMARK=true` | Enables per-proxy latency probes (TCP connect every 5m, SOCKS5 every 15m) |
 | `URNETWORK_PROXY_BENCHMARK_ENDPOINT` | Target for SOCKS5 CONNECT probe (default `connect.bringyour.com:443`) |
 
@@ -209,7 +209,7 @@ docker run -d \
 
 For another single-container deployment on the same host, copy your `docker-compose.yml` to a new folder and replace the `urfix` prefix with a unique name in `container_name`, `volumes`, and the top-level `volumes:` section.
 
-For 3, 5, or 10 nodes in one Compose file, use the [Multi-Container Scaling](/full-bars/meso-miner/wiki/Multi-Container-Scaling) guide.
+For 3, 5, or 10 nodes in one Compose file, use the [Multi-Container Scaling](https://github.com/full-bars/meso-miner/wiki/Multi-Container-Scaling) guide.
 
 ### 🔐 Auth Code Login (`AUTH=authcode`)
 
@@ -337,7 +337,7 @@ docker exec -it <container> provider proxy summary
 
 ## ♻️ Hot-Restart
 
-Client JWTs are reused across restarts by default (no env var needed since v3.23.0-fix.26). The write path has been un-gated since v25.15, so JWTs were already being saved on every auth cycle, and the read path now follows suit. What is stored, how to inspect it, and what mints a new identity: [Hot-Restart.md](/full-bars/meso-miner/wiki/Hot-Restart).
+Client JWTs are reused across restarts by default (no env var needed since v3.23.0-fix.26). The write path has been un-gated since v25.15, so JWTs were already being saved on every auth cycle, and the read path now follows suit. What is stored, how to inspect it, and what mints a new identity: [Hot-Restart.md](https://github.com/full-bars/meso-miner/wiki/Hot-Restart).
 
 **Disabling:**
 ```bash
@@ -554,7 +554,7 @@ When nothing was saved either, the second line reads `No proxy.txt found; none c
 
 ## Letting the Thrash Watchdog Restart the Container's Provider
 
-The swap-thrash watchdog ([details](/full-bars/meso-miner/wiki/Configuration#swap-thrash-watchdog)) restarts the provider by exiting with status 75. In a container the watchdog counts the container as a supervisor, the same as systemd, so there is no opt-in variable. The container needs a restart policy that restarts on exit:
+The swap-thrash watchdog ([details](https://github.com/full-bars/meso-miner/wiki/Configuration#swap-thrash-watchdog)) restarts the provider by exiting with status 75. In a container the watchdog counts the container as a supervisor, the same as systemd, so there is no opt-in variable. The container needs a restart policy that restarts on exit:
 
 ```yaml
 services:
@@ -573,4 +573,4 @@ The start scripts (`start_stable.sh`, `start_nightly.sh`, `start_jwt.sh` and the
 
 By default, Docker bridges only provide IPv4, so a container runs IPv4-only unless you use host networking, enable IPv6 on the default bridge, or attach a user-defined IPv6 network. That applies to any provider container, whether or not the extender role is enabled.
 
-See the [Docker IPv6 setup and verification steps](/full-bars/meso-miner/wiki/Extender#docker) in the Extender guide for host checks, `docker run` and Compose examples, container checks, and firewall notes.
+See the [Docker IPv6 setup and verification steps](https://github.com/full-bars/meso-miner/wiki/Extender#docker) in the Extender guide for host checks, `docker run` and Compose examples, container checks, and firewall notes.

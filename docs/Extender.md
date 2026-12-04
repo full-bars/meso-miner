@@ -245,7 +245,7 @@ URNETWORK_EXTENDER_ALLOWED_HOSTS='example.com,*.example.org'
 
 ## Docker
 
-The default run command in [Docker Deployment](/full-bars/meso-miner/wiki/Docker-Deployment) publishes no ports, so the extender could not be reached.
+The default run command in [Docker Deployment](https://github.com/full-bars/meso-miner/wiki/Docker-Deployment) publishes no ports, so the extender could not be reached.
 
 ### Check the host first
 
@@ -396,7 +396,7 @@ docker exec meso-extender ip -6 route show default
 docker exec meso-extender curl -6 -fsS https://api.bringyour.com/hello
 ```
 
-Then check the extender log lines with `docker logs meso-extender | grep 🌉` (if `URNETWORK_RAMLOGS=1` is set, read `/dev/shm/urnetwork.log` inside the container instead). Look for these lines from the [Log Message Reference](/full-bars/meso-miner/blob/main/LOG_REFERENCE.md):
+Then check the extender log lines with `docker logs meso-extender | grep 🌉` (if `URNETWORK_RAMLOGS=1` is set, read `/dev/shm/urnetwork.log` inside the container instead). Look for these lines from the [Log Message Reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md):
 
 - Startup:
   `🌉✅ [extender] activation started: this host now asks the platform to list it for IPv4 and IPv6. Each family is tried separately; results are logged as they happen.`
@@ -424,7 +424,7 @@ In every case:
 
 ## Reading the log
 
-Every extender line starts with a 🌉. A line that reports an outcome adds a mark: ✅ worked, ⛔ the platform refused, ❌ failed, ⚠️ a warning. `grep 🌉` finds all of them and `grep '🌉❌'` every failure. For the full list see the [Log Message Reference](/full-bars/meso-miner/blob/main/LOG_REFERENCE.md).
+Every extender line starts with a 🌉. A line that reports an outcome adds a mark: ✅ worked, ⛔ the platform refused, ❌ failed, ⚠️ a warning. `grep 🌉` finds all of them and `grep '🌉❌'` every failure. For the full list see the [Log Message Reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md).
 
 When the role starts:
 
@@ -473,7 +473,7 @@ The Docker log follower can replay retained lines. A hot-swap candidate can race
 
 ## FAQ
 
-**Does it earn?** The role itself does not change what the provider earns. It is a public service like a Tor bridge. The network operator announced on 2026-11-12 an extender pool for SN25 that starts with epoch 9, around 2026-12-04. Earlier notices said epoch 8, and a notice of 2026-12-01 corrected that. An extender in that pool can earn alpha, whose value changes and can fall. Eligibility at the end of an epoch needs the extender to be in the active pool, to have an address that passes the five-minute challenge, to have a payout wallet, to stay outside a top-level miner's fleet and to stay off the operator's own networks. From 2026-11-12 an extender also counts as a contract hop only when it can have relayed that contract. Read the notices on `ur.xyz/mainnet` before you rely on this, because the operator sets the rules and can change them. This release adds no support for the pool.
+**Does it earn?** The role itself does not change what the provider earns. It is a public service like a Tor bridge. The network operator announced on 2026-11-12 an extender pool for SN25 that starts with epoch 9, around 2026-12-04. Earlier notices said epoch 8, and a notice of 2026-12-01 corrected that. An extender in that pool can earn alpha, whose value changes and can fall. Eligibility at the end of an epoch needs the extender to be in the active pool, to have an address that passes the five-minute challenge, to have a payout wallet, to stay outside a top-level miner's fleet and to stay off the operator's own networks. From 2026-11-12 an extender also counts as a contract hop only when it can have relayed that contract. Read the [extender pool notice](https://github.com/urfoundation/sn/blob/main/mainnet/notices/2026-11-12-extender-pool.md), the [relay share notice](https://github.com/urfoundation/sn/blob/main/mainnet/notices/2026-11-12-extender-relay-share.md), the [WebRTC relay notice](https://github.com/urfoundation/sn/blob/main/mainnet/notices/2026-11-16-webrtc-extender-relay-share.md) and the [December 1 correction](https://github.com/urfoundation/sn/blob/main/mainnet/notices/2026-12-01-epoch-7-root-and-epoch-8-zero-price.md) before you rely on this, because the operator sets the rules and can change them. This release adds no support for the pool.
 
 **Can a proxy be an extender?** No. The platform dials the address it sees; for a proxy that is the proxy's server, where nothing of this provider listens. Only the host the provider runs on can be an extender.
 

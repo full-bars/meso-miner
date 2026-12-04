@@ -83,7 +83,7 @@ The connection needs two new measurements in a row to start. It stops after two 
 
 ## Providers without UDP or IPv6 are offered for the traffic they carry
 
-On 2026-11-13 the network operator announced a change to provider selection. It takes effect with the operator's next server release and the next app releases. The notice is on the operator's mainnet page, `ur.xyz/mainnet`.
+On 2026-11-13 the network operator announced a change to provider selection. It takes effect with the operator's next server release and the next app releases. Read the [full notice](https://github.com/urfoundation/sn/blob/main/mainnet/notices/2026-11-13-providers-without-udp-or-ipv6.md).
 
 The operator's quality probe loads test sites through every provider about every 24 minutes and judges each provider on its checks of the last 8 hours. Where a site serves HTTP/3, the probe loads it over HTTPS (TCP) and over HTTP/3 (QUIC, which runs over UDP). Where a provider's connections prove IPv6, it loads the site over IPv6 as well. A check passes only when every load passes, and at least 4 in 5 checks must pass. So a provider that carried TCP and IPv4 well but no UDP, or whose IPv6 failed, failed its checks and clients were offered it rarely. On 2026-11-12 about 20,700 providers failed only because of their HTTP/3 loads.
 
@@ -101,6 +101,29 @@ Apps from before these releases keep the old selection, so these providers gain 
 - A proxy with no UDP relay fits the first case, because the identity's UDP cannot leave through that proxy. The provider already logs it as `no udp relay ... tcp only` (see the Proxy UDP Relay Check in `LOG_REFERENCE.md`). As I read the notice, such an identity can now earn TCP traffic.
 - A host that blocks UDP can carry UDP again. Fix the network and update the provider, because the notice says some older builds do not route UDP.
 - There is no setting to change. The provider's status in the apps shows how many of its checks failed only over HTTP/3 or only over IPv6, and what it is offered for.
+
+## Containers
+
+A container has only the IPv6 that Docker gives it. The default Docker bridge is IPv4 only, so a provider on it runs IPv4 only, even when the host has working IPv6. First make sure the host itself has a default IPv6 route, then pick one of these:
+
+1. Host networking (`--network host`) is the simplest. The container uses the host's addresses.
+2. Enable IPv6 on the default bridge in `/etc/docker/daemon.json`, then restart Docker.
+3. Create a network with `docker network create --ipv6` and run the container on it.
+
+The [Docker section of the Extender guide](https://github.com/full-bars/meso-miner/wiki/Extender#docker) has the `docker run` and Compose examples for all three. They apply to every provider container, with or without the extender role.
+
+Check the result from inside the container:
+
+```sh
+docker exec <container> ip -6 addr show
+docker exec <container> ip -6 route show default
+docker exec <container> curl -6 -fsS https://api.bringyour.com/hello
+docker logs <container> 2>&1 | grep '\[ipv6\]'
+```
+
+With option 2 or 3 and a private (`fd00::/8`) subnet, the startup log can say `the v6 pin holds until a global v6 address appears (probe: v6-source-not-global)`. The check behind that line is stricter than the one the IPv6 connection uses. Read the later `[ipv6] family transports` line to see what the IPv6 connection does.
+
+A proxied identity reaches the platform through its proxy, so these settings do not change its path to the platform.
 
 ## What you need to do
 

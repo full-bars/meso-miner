@@ -25,7 +25,7 @@ Both are cross-compiled from one Go source — the shell↔PowerShell drift is g
 |---|---|
 | `providers` (`list`, `ps`) | List providers: your own OS user's by default, or all providers on the box with `--all` (JWT identities, systemd units, state dirs). |
 | `status [--live] [--brief] [--json] [--json-summary] [--summary] [--plain]` | One-screen health summary: version, time-boxed cached update check, proxy counts, UDP relay coverage, IPv6 proxy coverage, extender state, unit health, and resource utilization. `--live` (or `-l`, with `--interval`) refreshes in place until Ctrl-C. `--brief` prints warnings and failures with exit codes 0 for healthy, 1 for warning, 2 for broken and 3 for unreachable. A healthy result prints nothing. `--json` prints the raw snapshot. `--json-summary` prints the summary as a stable schema document (`urnet-tools-status/1`). `--detail` restores the classic full view (`systemctl status` on Linux, styled panel on Windows/macOS, followed by the live and extender blocks). `--plain` uses plain text without ANSI escapes. |
-| `diag` | Capture a running provider's profiles and summary. See [Diagnostics](/full-bars/meso-miner/wiki/Diagnostics). |
+| `diag` | Capture a running provider's profiles and summary. See [Diagnostics](https://github.com/full-bars/meso-miner/wiki/Diagnostics). |
 | `start` | Start the provider's systemd unit. Target a specific provider with target flags. |
 | `stop` | Stop the provider's systemd unit. Target a specific provider with target flags. |
 | `restart` | Restart the provider's systemd unit. Confirm-gated (`-f`/`--force` skips prompt). |
@@ -59,10 +59,10 @@ Both are cross-compiled from one Go source — the shell↔PowerShell drift is g
 | `set proxy-dualstack <on\|off>` | Emergency switch for the extra IPv6 platform connection of proxies that were measured to carry IPv6. Default: `on`. `off` stops every extra connection and keeps them off. |
 | `set proxy-udp-ipv6 <on\|off>` | Relay client UDP to IPv6 destinations through proxies that were measured to carry it. Default: `on`. `off` refuses every IPv6 destination. |
 | `set proxy-ipv6-probe <on\|off>` | Whether the background proxy sweep checks proxies for IPv6 capability alongside the UDP check. Default: `on`. `off` stops scheduling new IPv6 capability probes and keeps cached results until they are invalidated. `on` schedules them again for online proxies when due. |
-| `set pprof [on\|off\|<ip:port>]` | Turn the loopback pprof diagnostics on or off, or move them to another loopback address. The default is on at `127.0.0.1:6060`. Applies live, no restart. See [Troubleshooting](/full-bars/meso-miner/wiki/Troubleshooting#inspecting-a-stuck-or-heavy-provider). |
-| `set p2p-source-binding [off\|count\|drop]` | Show or set what to do with a frame that arrives on a peer-to-peer lane bound to one peer while naming a different source. `drop` (default) discards it before decode and counts it. Production streams are direct, so legitimate frames name the bound peer. `drop` breaks any multihop stream that ends at this node over a P2P leg, because the endpoint's lane is bound to the adjacent hop while every frame names the stream's origin. Multihop over P2P needs upstream origin authentication before it can run under `drop`. `count` delivers the frame and counts it. Relaying is not affected. `off` counts nothing and never drops a frame by this rule. The mode alone does not guarantee delivery: a plaintext frame can still be rejected where encryption is required, and a frame that names the platform or this client is still dropped by `p2p-forged-source-drop`. Live and persisted, no restart. Counted in `urnet_p2p_source_mismatch_total{mode,outcome}`. See [Monitoring](/full-bars/meso-miner/wiki/Monitoring#peer-to-peer-source-checks). |
-| `set p2p-forged-source-drop [on\|off]` | Show or set whether a frame on a direct peer-to-peer lane that names the platform id or this client's own id is dropped before decode. On by default, and `off` is the kill switch. It does not change `p2p-source-binding`, so with `drop` set a frame that is not the bound peer is still dropped. Live and persisted, no restart. Counted in `urnet_p2p_forged_source_drops_total{kind}`. See [Monitoring](/full-bars/meso-miner/wiki/Monitoring#peer-to-peer-source-checks). |
-| `rename <name> [target]` | Set the dashboard identity label on the backend. Alias for `set node-name <name>`. The setting persists in provider state and takes precedence over the legacy node name file. Use `off` to clear. Available with `urnet-tools`. In Docker, `urnet-docker rename` and `urnet-tools rename` inside the container both run it. For container instructions, see [Node-Identity](/full-bars/meso-miner/wiki/Node-Identity). |
+| `set pprof [on\|off\|<ip:port>]` | Turn the loopback pprof diagnostics on or off, or move them to another loopback address. The default is on at `127.0.0.1:6060`. Applies live, no restart. See [Troubleshooting](https://github.com/full-bars/meso-miner/wiki/Troubleshooting#inspecting-a-stuck-or-heavy-provider). |
+| `set p2p-source-binding [off\|count\|drop]` | Show or set what to do with a frame that arrives on a peer-to-peer lane bound to one peer while naming a different source. `drop` (default) discards it before decode and counts it. Production streams are direct, so legitimate frames name the bound peer. `drop` breaks any multihop stream that ends at this node over a P2P leg, because the endpoint's lane is bound to the adjacent hop while every frame names the stream's origin. Multihop over P2P needs upstream origin authentication before it can run under `drop`. `count` delivers the frame and counts it. Relaying is not affected. `off` counts nothing and never drops a frame by this rule. The mode alone does not guarantee delivery: a plaintext frame can still be rejected where encryption is required, and a frame that names the platform or this client is still dropped by `p2p-forged-source-drop`. Live and persisted, no restart. Counted in `urnet_p2p_source_mismatch_total{mode,outcome}`. See [Monitoring](https://github.com/full-bars/meso-miner/wiki/Monitoring#peer-to-peer-source-checks). |
+| `set p2p-forged-source-drop [on\|off]` | Show or set whether a frame on a direct peer-to-peer lane that names the platform id or this client's own id is dropped before decode. On by default, and `off` is the kill switch. It does not change `p2p-source-binding`, so with `drop` set a frame that is not the bound peer is still dropped. Live and persisted, no restart. Counted in `urnet_p2p_forged_source_drops_total{kind}`. See [Monitoring](https://github.com/full-bars/meso-miner/wiki/Monitoring#peer-to-peer-source-checks). |
+| `rename <name> [target]` | Set the dashboard identity label on the backend. Alias for `set node-name <name>`. The setting persists in provider state and takes precedence over the legacy node name file. Use `off` to clear. Available with `urnet-tools`. In Docker, `urnet-docker rename` and `urnet-tools rename` inside the container both run it. For container instructions, see [Node-Identity](https://github.com/full-bars/meso-miner/wiki/Node-Identity). |
 | `session save <file> [target]` | Export encrypted AES-256-CBC bundle of provider JWT identity and state. Prompts for passphrase. |
 | `session load <file> [target] [--allow-different-account]` | Decrypt and load identity bundle into provider. Automatically backs up current state first. Verifies account identity unless bypassed. |
 | `self-heal [on\|off\|status] [target]` | Toggle or query resource-pressure self-healing monitor (`~/.urnetwork/proxy_self_heal`). |
@@ -70,7 +70,7 @@ Both are cross-compiled from one Go source — the shell↔PowerShell drift is g
 
 #### OpenRC (Alpine) command parity
 
-On a host where OpenRC is the running init system, the lifecycle commands (`start`, `stop`, `restart`, `auto-start`, `auto-update`, `logs`, `status`, `uninstall`) act on the installer's `urnetwork` service. The command table, the multi-provider selector rules and the root requirement are on the [Alpine Linux (OpenRC)](/full-bars/meso-miner/wiki/OpenRC#urnet-tools-command-parity) page.
+On a host where OpenRC is the running init system, the lifecycle commands (`start`, `stop`, `restart`, `auto-start`, `auto-update`, `logs`, `status`, `uninstall`) act on the installer's `urnetwork` service. The command table, the multi-provider selector rules and the root requirement are on the [Alpine Linux (OpenRC)](https://github.com/full-bars/meso-miner/wiki/OpenRC#urnet-tools-command-parity) page.
 
 ### Proxy Management Commands
 
@@ -102,7 +102,7 @@ On a host where OpenRC is the running init system, the lifecycle commands (`star
 | `ramlogs [on\|off]` | Enable or disable RAM-disk logging (`/dev/shm`). |
 | `profile [name]` | **(New in 31.0)** Show or set the memory and GC tuning profile (`auto`, `turbo-v4`, `turbo-v8`, `eco`, `lowmem`; `v4` and `v8` are accepted aliases). With no argument, prints the current profile and what each one is for. |
 | `smart-dialer [status\|on\|off]` | Show or change the measured-cost transport preference. Changes are persisted and take effect on the provider's next start ([7b01ef217](https://github.com/full-bars/meso-miner/commit/7b01ef217f1f7a245602d97bba1e708b239fb23e)). |
-| `metrics [status\|on\|off\|listen <ip:port\|auto>]` | Show where the Prometheus `/metrics` endpoint listens and the address to scrape, turn it on or off, or choose its listen address. Live, no restart, and persisted. See [Monitoring](/full-bars/meso-miner/wiki/Monitoring). |
+| `metrics [status\|on\|off\|listen <ip:port\|auto>]` | Show where the Prometheus `/metrics` endpoint listens and the address to scrape, turn it on or off, or choose its listen address. Live, no restart, and persisted. See [Monitoring](https://github.com/full-bars/meso-miner/wiki/Monitoring). |
 
 
 ---
@@ -141,22 +141,22 @@ The Proxies panel shows a heatmap when the window has room. The count for the di
 
 Color uses a lit-on-dark palette across the default, neon and other color themes so live proxies stand out against dark slate dead cells by both lightness and hue. In the health layer (default):
 
-- up with UDP ok: `#87FB67` (xterm 256 `119`, ANSI 16 `10`), brightening slightly with throughput
-- up unchecked or unknown UDP: `#4C9A3A` (xterm 256 `71`, ANSI 16 `2`), brightening with throughput
-- up with no UDP (`no_relay` or `mismatch`): `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
-- connecting: `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
-- dropped (degraded): `#007ACC` (xterm 256 `32`, ANSI 16 `6`)
-- parked: `#4B5563` (xterm 256 `240`, ANSI 16 `7` dim)
-- dead: `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
+- up with UDP ok: ![#87FB67](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/87fb67.png) `#87FB67` (xterm 256 `119`, ANSI 16 `10`), brightening slightly with throughput
+- up unchecked or unknown UDP: ![#4C9A3A](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/4c9a3a.png) `#4C9A3A` (xterm 256 `71`, ANSI 16 `2`), brightening with throughput
+- up with no UDP (`no_relay` or `mismatch`): ![#EFF7BB](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/eff7bb.png) `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
+- connecting: ![#0099FF](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/0099ff.png) `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
+- dropped (degraded): ![#007ACC](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/007acc.png) `#007ACC` (xterm 256 `32`, ANSI 16 `6`)
+- parked: ![#4B5563](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/4b5563.png) `#4B5563` (xterm 256 `240`, ANSI 16 `7` dim)
+- dead: ![#1C232B](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/1c232b.png) `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
 
 Press `h` to toggle the Proxies heatmap between the health layer and the IPv6 layer. A second press returns to the health layer. The choice lasts for the session only and is not saved in `top.conf`. In the IPv6 layer, the legend under the grid switches to IPv6 `yes`, `no`, `unknown` and `not probed` counts with the IPv6 UDP split in matching colors. The `m` heatmap style menu keeps working in every style. Hit testing and the per-proxy popup work in `Glow`, `Aurora` and `Blocks`. When a rendered cell represents several proxies, the popup lists the worst entries first. `Blocks` distributes the proxy pool across its tiles and shows the worst health and strongest activity in each tile. `Aurora` shows the worst surviving health when a group contains both dead and live proxies. The IPv6 layer and the `m` style menu work in every style:
 
-- IPv6 yes, UDP ok: `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
-- IPv6 yes, UDP unchecked or unknown: `#2F6F9F` (xterm 256 `25`, ANSI 16 `4`)
-- IPv6 yes, no UDP (`no` or `mismatch`): `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
-- IPv6 no: `#5B6674` (xterm 256 `242`, ANSI 16 `7`)
-- unknown or not probed: `#16324D` (xterm 256 `17`, ANSI 16 `6`)
-- dead: `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
+- IPv6 yes, UDP ok: ![#0099FF](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/0099ff.png) `#0099FF` (xterm 256 `33`, ANSI 16 `12`)
+- IPv6 yes, UDP unchecked or unknown: ![#2F6F9F](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/2f6f9f.png) `#2F6F9F` (xterm 256 `25`, ANSI 16 `4`)
+- IPv6 yes, no UDP (`no` or `mismatch`): ![#EFF7BB](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/eff7bb.png) `#EFF7BB` (xterm 256 `229`, ANSI 16 `11`)
+- IPv6 no: ![#5B6674](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/5b6674.png) `#5B6674` (xterm 256 `242`, ANSI 16 `7`)
+- unknown or not probed: ![#16324D](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/16324d.png) `#16324D` (xterm 256 `17`, ANSI 16 `6`)
+- dead: ![#1C232B](https://raw.githubusercontent.com/full-bars/meso-miner/main/docs/images/swatches/1c232b.png) `#1C232B` (xterm 256 `235`, ANSI 16 `8`)
 
 A bright dot that fades shows recent traffic. The `m` menu item `Dot fade time` (key `proxy.afterglow_seconds`, 1 to 60 seconds) sets how long a dot takes to fade out after its proxy's traffic drops, and the menu says so under the item. At 10 s a dot that carried traffic dims over ten seconds. A proxy that carries steady traffic stays lit at any setting, so the setting only changes dots with bursty traffic. Each dot represents one proxy. Dense cells stack upper and lower dots column-major, filling each column from top to bottom before moving to the next column. When proxies outnumber dot positions, each dot shows the worst state of its group in the health layer (or the highest IPv6 capability in the IPv6 layer) and the popup lists the worst entries first. The mono theme uses block shapes without color. The colorblind theme shows the worst state style for a dense cell. The ASCII theme uses symbols for state and activity (`. : + * o - x` in the health layer; `6 v ! . ? x` in the IPv6 layer). Press `?` for the key.
 
