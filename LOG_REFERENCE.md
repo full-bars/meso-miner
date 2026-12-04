@@ -1440,6 +1440,8 @@ The happy path of a hot swap is shown in [HotSwap](docs/HotSwap.md#what-you-will
 
 ## Provider-local security rule
 
+The widths of this rule are a temporary choice while the long term design is undecided.
+
 | Reason | Meaning |
 |---|---|
 | `provider-local` | A remote client's traffic in the provider role (outside `Network` mode) targeted the provider host's own public IPv4 interface address, the `/64` around a public IPv6 interface address, an observed public address or a service anycast address. The packet is dropped and the consumer is not reported for abuse. |
