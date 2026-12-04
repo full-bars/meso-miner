@@ -31,6 +31,7 @@
 
 ### Security
 
+- **Handshake lifetime and certificate checks.** The optimistic receive path no longer delivers a server flight from a session or an epoch that has closed, or from an epoch that failed its identity check. A contract that commits to a TLS identity refuses a peer chain that is empty or holds an empty certificate before it reads the chain.
 - **The provider-local rule is narrower.** A public IPv4 interface address is local as itself, whatever mask the interface reports, and a public IPv6 interface address with its `/64` only, whatever prefix the interface reports; the observed width defaults to `/64`. Before the first interface-address read the rule allows public destinations instead of dropping them, logging one warning and one recovery line, and a refusal no longer reports the consumer for abuse. The same-network bypass and the service anycast list are unchanged. This is deliberately narrower than upstream.
 
 - **The provider-local guard learns the public IPv6 address.** The public address lookup kept an IPv4 answer only, so a host that reached the lookup service over IPv6 reported no address and the guard never covered its IPv6 egress. A second lookup over IPv6 reports that address to the guard only, and the dashboard label keeps its IPv4 form. Both addresses are reported together, so a failed lookup for one family does not drop the other. The IPv6 lookup also runs when `URNETWORK_PUBLIC_IP` is set, as it is in Docker.
