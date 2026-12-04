@@ -19,10 +19,10 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Behavior**:
 - **Saved totals**: `~/.urnetwork/lifetime_metrics.json` keeps billed and moved bytes. A stopped provider flushes them on exit, and a hot swap samples and flushes them before the new process takes over.
-- **Unique clients**: `~/.urnetwork/client_identities.json` counts distinct client IDs for all time, the last hour and the last day, written at most every five minutes and on exit.
+- **Unique clients**: the provider counts client IDs for all time, the last hour and the last day. The IDs stay in memory and are dropped 24 hours after their last packet; only the count is saved, in `~/.urnetwork/lifetime_metrics.json` (`unique_clients` and `clients_since`). A client is counted again when its traffic spans a restart or it comes back after 24 hours.
 - **Reset and recovery**: traffic and unique-client resets come through the control socket, are recorded in the audit log, and the `urnet-tools top` menu resets them live. A stale handoff write cannot replace committed counters, and restoring a lower store needs every provider process stopped.
 
-**How to Identify in New Upstream**: Search for `lifetimeMetricsPath`, `clientIdentityFlushInterval`, `loadClientIdentityTracker` and `clientIdentityTracker`.
+**How to Identify in New Upstream**: Search for `lifetimeMetricsPath`, `clientIdentityTracker` and `CountClients`.
 
 ---
 

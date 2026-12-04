@@ -325,7 +325,6 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		// window to disk. The successor merges audit.json after takeover,
 		// so this is what carries the parent's final entries forward.
 		forceAuditPersist()
-		flushClientIdentities()
 		cancel()
 		// Prevent a reload already in flight from launching a worker after the
 		// final worker wait has begun. The wait is bounded: a reload that
@@ -343,8 +342,8 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		if !waitForProviderWorkers(hotswapWorkersWait) {
 			tlog("[hotswap] provider workers did not stop within %s, final lifetime sample may miss traffic\n", hotswapWorkersWait)
 		}
-		// The parent exits through os.Exit, so let the collector and client
-		// tracker take their final samples and persist them before terminating.
+		// The parent exits through os.Exit, so let the collector take its
+		// final sample, with the client count, and persist it before terminating.
 		flushLifetimeAndClientsOnExit(5 * time.Second)
 		isHotSwapDraining.Store(false)
 		if candidateDied {
