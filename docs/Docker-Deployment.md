@@ -568,3 +568,9 @@ services:
 ```
 
 The start scripts (`start_stable.sh`, `start_nightly.sh`, `start_jwt.sh` and the provider loop of the Pelican egg) treat exit 75 as a planned restart: they wait 5 seconds, restart the provider and leave the JWT alone. Before it exits, the watchdog proves that `~/.urnetwork` can be written and read back. If it cannot, the watchdog logs `persist-failed` and does not restart, because a self-exit without its throttle record could loop. Keep `~/.urnetwork` on a persistent volume so the restart ceiling survives a restart. On runtimes that do not create `/.dockerenv` (Podman, Kubernetes) also set `URNETWORK_CONTAINER=1`.
+
+## IPv6
+
+By default, Docker bridges only provide IPv4, so a container runs IPv4-only unless you use host networking, enable IPv6 on the default bridge, or attach a user-defined IPv6 network. That applies to any provider container, whether or not the extender role is enabled.
+
+See the [Docker IPv6 setup and verification steps](/full-bars/meso-miner/wiki/Extender#docker) in the Extender guide for host checks, `docker run` and Compose examples, container checks, and firewall notes.
