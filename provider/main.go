@@ -1807,6 +1807,8 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 				relayRx, relayTx = 0, 0
 			}
 		} else {
+			relayRx, relayTx = 0, 0
+			lastRelayLog = time.Time{}
 			// Idle tick: re-anchor per-proxy rate baselines so bytes moved
 			// during the idle window are not smeared into the next active
 			// tick's rate display.

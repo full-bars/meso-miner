@@ -311,17 +311,24 @@ func TestLifetimeCollectorLogsAtMostOncePerMinute(t *testing.T) {
 	base := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	now := base
+	calls := 0
+	captured := make(chan struct{}, 1)
 	nowFn := func() time.Time {
 		mu.Lock()
-		defer mu.Unlock()
-		return now
+		stamp := now
+		calls++
+		second := calls%2 == 0
+		mu.Unlock()
+		if second {
+			captured <- struct{}{}
+		}
+		return stamp
 	}
 
 	ticks := make(chan time.Time)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
-	var sampleErr error
 	out := captureOutput(t, func() {
 		go runLifetimeCollectorWithDone(ctx, ticks, nil, nowFn, done)
 		// Two minutes of ten-second samples, with fresh bytes before each one
@@ -334,29 +341,12 @@ func TestLifetimeCollectorLogsAtMostOncePerMinute(t *testing.T) {
 			mu.Unlock()
 			bw.BillableRx.Add(100)
 			bw.TotalRx.Add(100)
-			want := uint64(i+1) * 100
 			ticks <- base
-			deadline := time.Now().Add(2 * time.Second)
-			for {
-				if b, _ := lm.TrafficTotals(); b == want {
-					break
-				}
-				if time.Now().After(deadline) {
-					sampleErr = fmt.Errorf("tick %d was not sampled", i)
-					break
-				}
-				time.Sleep(time.Millisecond)
-			}
-			if sampleErr != nil {
-				break
-			}
+			<-captured
 		}
 		cancel()
 		<-done
 	})
-	if sampleErr != nil {
-		t.Fatal(sampleErr)
-	}
 
 	// Both lines were one-minute lines before the sampling got faster. Over
 	// two minutes: [relay] at 10s and 70s, [lifetime] at 0s, 60s and 120s.
@@ -651,5 +641,48 @@ func TestLifetimeCollectorPeerResetKeepsUntakenDeltas(t *testing.T) {
 	bill, moved := loadLifetimeMetrics(lp).TrafficTotals()
 	if bill != 500 || moved != 700 {
 		t.Fatalf("traffic = %d/%d, want 500/700", bill, moved)
+	}
+}
+
+func TestLifetimeCollectorRelayWindowAfterIdle(t *testing.T) {
+	_, counters, lp := setupLifetimeCollectorTest(t)
+	if err := connect.RestoreMetricsCounters(counters); err != nil {
+		t.Fatal(err)
+	}
+	key := "10.9.9.9:1080"
+	connect.RegisterProxy(77001, key, key)
+	bw := connect.RegisterProxyBandwidth(77001)
+	defer connect.UnregisterProxy(77001)
+	old := lifetimeStore
+	lifetimeStore = loadLifetimeMetrics(lp)
+	t.Cleanup(func() { lifetimeStore = old })
+	ticks := make(chan time.Time)
+	times := make(chan time.Time)
+	nowFn := func() time.Time { return <-times }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	out := captureOutput(t, func() {
+		go runLifetimeCollectorWithDone(ctx, ticks, nil, nowFn, done)
+		sample := func(sec int, clients int64, total uint64) {
+			ticks <- base
+			bw.Clients.Store(clients)
+			bw.TotalRx.Store(total)
+			for i := 0; i < 2; i++ {
+				times <- base.Add(time.Duration(sec) * time.Second)
+			}
+		}
+		sample(0, 0, 0)
+		sample(10, 1, 1000)
+		sample(20, 1, 2000)
+		sample(30, 0, 2000)
+		sample(3620, 0, 2000)
+		sample(3630, 1, 3000)
+		cancel()
+		times <- base.Add(3640 * time.Second)
+		<-done
+	})
+	if got := strings.Count(out, fmtRate(100)+" in"); got != 2 {
+		t.Fatalf("expected two 100-byte/s relay logs, got %d:\n%s", got, out)
 	}
 }
