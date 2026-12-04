@@ -1438,6 +1438,22 @@ The happy path of a hot swap is shown in [HotSwap](docs/HotSwap.md#what-you-will
 
 ---
 
+## Provider-local security rule
+
+| Reason | Meaning |
+|---|---|
+| `provider-local` | A remote client's traffic in the provider role (outside `Network` mode) targeted the provider host's own public IPv4 interface address, the `/64` around a public IPv6 interface address, an observed public address or a service anycast address. The packet is dropped and the consumer is not reported for abuse. |
+| `provider-local-unknown` | Retained for compatibility and no longer produced. Before the first interface-address read only the observed and anycast addresses are refused. |
+
+The rule logs two lines when the platform refuses the interface-address read, and again when it recovers. Neither names an address, and the warning appears once per unread period:
+
+```text
+[security]provider local addresses unreadable, public destinations are allowed until a read succeeds: <error>
+[security]provider local addresses readable again, the provider local rule is enforced
+```
+
+---
+
 ## 🔍 Proxy Audit (`[proxy][audit]`)
 
 It is switched on by `urnet-tools proxy audit on` (a live override), by the `~/.urnetwork/proxy_audit` file, or by `URNETWORK_PROXY_AUDIT=1` at start, in that order of precedence. Parking also needs hot restart (on by default): with hot restart off the audit only observes, even when it is switched on, because every relaunch would mint a fresh client identity. When it only observes it logs `would-park` and parks nothing. It parks proxies that grade as proven junk for a while and releases them later. Parked proxies are resting, not failing. See [Proxy Management](docs/Proxy-Management.md#-automated-proxy-audit--quality-enforcement).

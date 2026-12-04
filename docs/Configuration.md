@@ -360,9 +360,10 @@ Window clients enable required post-quantum encryption when `PerformanceProfile.
 
 ## Provider-local security rule
 
-The provider role enforces a provider-local guard on egress traffic from remote clients, including NAT upstream dials and extender forward dials. The client role has no guard, and same-network (`Network` mode) traffic bypasses it so a user's own devices can reach their own LAN.
+The provider role enforces a provider-local guard on egress traffic from remote clients, including NAT upstream dials and extender forward dials. The client role has no guard, and same-network (`Network` mode) traffic bypasses it so a user's own devices can reach their own LAN. The rule is deliberately narrower than upstream: it refuses the host's own addresses and nothing wider.
 
-- **`provider-local`:** Refuses destinations that match this host's own public interface addresses, its local IPv6 prefix (default `/56`), platform-observed public addresses (including `URNETWORK_PUBLIC_IP` and the auto-detected public IP), or the service anycast addresses (`192.0.0.9`, `192.0.0.10`, `2001:1::1`, `2001:1::2`, `2001:1::3`).
-- **`provider-local-unknown`:** Drops traffic without logging an abuse incident before the first interface-address read succeeds.
+- **`provider-local`:** Drops destinations that are this host's own public IPv4 interface addresses (each address alone, whatever mask the interface reports), the `/64` around each public IPv6 interface address (whatever prefix the interface reports), platform-observed public addresses (IPv4 exact, IPv6 at the configured width, default `/64`, including `URNETWORK_PUBLIC_IP` and the auto-detected public IP), or the service anycast addresses (`192.0.0.9`, `192.0.0.10`, `2001:1::1`, `2001:1::2`, `2001:1::3`). A refusal drops the packet and does not report the consumer for abuse.
+- **Before the first read:** Until the provider completes its first interface-address read, only the observed and anycast addresses are refused and every other public destination is allowed. The provider logs one warning while the read is refused and one line when it succeeds.
+- **Not refused:** Neighbouring addresses outside an interface address or its `/64` stay public.
 - **Where it runs:** On each packet, again before the NAT opens a connection, and on extender forwards. A refusal is logged with the reason name, so an operator can tell a provider-local drop from a policy drop.
 - **Reused NAT:** The rule at the NAT's socket follows the provider attached at the time, and a closing provider clears its own rule only.
