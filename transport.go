@@ -3325,6 +3325,12 @@ func (self *PlatformTransport) runH3(
 					attempt.close()
 				}
 			}()
+			// the auth exchange below waits on its stream's deadlines alone, so
+			// a close, a kick or a hold ends it through the connection
+			stopCancelClose := context.AfterFunc(attemptCtx, func() {
+				conn.CloseWithError(0, "")
+			})
+			defer stopCancelClose()
 
 			stream, err := conn.OpenStreamSync(attemptCtx)
 			if err != nil {
@@ -3379,6 +3385,12 @@ func (self *PlatformTransport) runH3(
 				}
 			}
 
+			// a cancel that came after the auth reply was read has closed the
+			// connection, or is closing it: the attempt fails instead of
+			// publishing a closed connection
+			if !stopCancelClose() || attemptCtx.Err() != nil {
+				return nil, attemptCtx.Err()
+			}
 			success = true
 			return &ConnStream{
 				conn:           conn,
