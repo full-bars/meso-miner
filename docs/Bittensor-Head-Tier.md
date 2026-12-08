@@ -40,7 +40,7 @@ _Live values · last changed 2026-12-08 16:59 UTC · refreshed automatically_
 
 | | Value |
 |---|---|
-| Fleet seat registration burn | 0.000567 TAO (~$0.09) |
+| Fleet seat registration burn | 0.000562 TAO (~$0.08) |
 | Burn floor | 0.0005 TAO (~$0.08) |
 | Seats in use | 256 of 256 |
 | Registration open | yes |
