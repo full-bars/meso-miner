@@ -34,6 +34,8 @@ Not sure which guide to read? Pick your level:
 - **Updates without a process gap.** On an eligible node `urnet-tools update` hands over to the new version with automatic rollback, so there is no window without a provider process. Proxy connections rebuild over about 30 seconds after the handover, and the update falls back to a restart when HotSwap cannot run. See [HotSwap](docs/HotSwap.md).
 - **Change settings live.** `urnet-tools set` changes tuning without editing service files or restarting.
 - **Built-in traffic numbers.** `urnet-tools usage` shows billable traffic against control traffic, with history graphs.
+- **Saved lifetime totals.** The provider keeps billed and moved byte totals and counts of unique clients (all time, 1 hour, 24 hours) across restarts, updates and hot swaps. `urnet-tools top` shows them. No file records which clients used the provider. See [Troubleshooting](docs/Troubleshooting.md#lifetime-totals-and-unique-client-counts).
+- **Protects the host's own network.** A provider refuses remote client traffic to its own addresses and to its own small subnet, so other networks cannot use it to reach the host's network. See [Configuration](docs/Configuration.md).
 - **Monitoring.** Turn on Prometheus metrics with `urnet-tools metrics on` and use the ready-made Grafana bundle. See [Monitoring](docs/Monitoring.md).
 - **Safer under pressure.** Memory profiles (`auto`, `turbo`, `eco`, `lowmem`), a swap-thrash watchdog that restarts a stuck provider, and protection against reconnect storms during platform outages.
 - **Many providers per machine.** One provider per OS user, with `urnet-tools providers` to list them.

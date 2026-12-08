@@ -574,3 +574,5 @@ The start scripts (`start_stable.sh`, `start_nightly.sh`, `start_jwt.sh` and the
 By default, Docker bridges only provide IPv4, so a container runs IPv4-only unless you use host networking, enable IPv6 on the default bridge, or attach a user-defined IPv6 network. That applies to any provider container, whether or not the extender role is enabled.
 
 See the [Docker IPv6 setup and verification steps](https://github.com/full-bars/meso-miner/wiki/Extender#docker) in the Extender guide for host checks, `docker run` and Compose examples, container checks, and firewall notes.
+
+With IPv6 on, the provider-local rule also learns the public IPv6 address of the container. A second lookup over IPv6 reports that address to the rule only. The startup script sets `URNETWORK_PUBLIC_IP` to the IPv4 address, and the dashboard keeps that IPv4 form. See [Configuration](https://github.com/full-bars/meso-miner/wiki/Configuration) for the rule.

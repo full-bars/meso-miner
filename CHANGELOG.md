@@ -2,6 +2,7 @@
 
 ### Changed
 
+- **The overview graphs in `urnet-tools top` are mirrored.** An idle graph is a thin line on the middle row and a busy one grows up and down from it, like btop. The axis shows the top value on the first and last row and zero on the middle row. It applies to the braille style at three rows or more.
 - **The provider-local rule covers the provider's own subnet width.** A public IPv4 interface address is local as itself, and its interface subnet is local whole only when it is `/28` or narrower, such as a static block or a point-to-point uplink. A wider public subnet is a shared segment, so a neighbor on it stays reachable. A public IPv6 interface address is local with the `/56` around it (default width, never narrower than its `/64`), and an IPv6 interface prefix wider than that is kept as reported down to `/48`. A wider one (an ISP prefix on a tunnel, a bogus mask) adds only the `/56`. The observed-address width also defaults to `/56`. A refusal is still a drop that reports no abuse, and the rule still allows public destinations before the first interface read.
 
 ### Added
@@ -10,6 +11,11 @@
 
 ### Fixed
 
+- **A stale proxy lock at startup.** Startup cleared a proxy lock left by the previous image after its background goroutines had started. The cleanup also removes a lock stamped at or before the process start, so a lock the new image took inside that second could be deleted under its holder and a second process could take the proxy state. The cleanup now runs before the goroutines.
+- **The page 1 graphs in `urnet-tools top` fill their plot at every scale.** The Billable and Total graphs placed the window's readings on a column axis and then passed the newest reading time as the sample anchor. That anchor is a nanosecond time, and as a float64 sample index it lost its precision, so every reading fell into one bucket and the graph drew one column at its right edge. The spread series now reaches the drawer with no anchor.
+- **Claim store keys are redacted in claim errors.** A failed claim could print the whole store key, which carries the proxy user name, in the error text. The messages now print the redacted address, and the address then the user when the key has one.
+- **The cgroup task ceiling follows the process's own hierarchy.** On a hybrid cgroup host the provider read the pids limit from both hierarchies and reported the smaller one, so the snapshot could show a ceiling that did not apply to the provider. The limit now comes from the hierarchy the process belongs to.
+- **A parked proxy no longer hides a live one in the `urnet-tools top` heatmap.** A grouped cell takes the worst state of the proxies it covers, and parked ranked above up, so a cell holding one parked and one live proxy drew as parked. Up now ranks above parked, so an active proxy stays visible in a mixed cell.
 - **A proxy command no longer exits 75.** `provider proxy remove-source` exited 75 when it could not take the proxy lock. Exit 75 is the supervisor contract for a planned restart or a rejected sign-in, and systemd, OpenRC, the container start scripts and `provide --all-operators` read it. The command exits 83 now, so an operator script can no longer read a lock failure as a restart request. The other proxy subcommand codes keep their per-command meanings, and a test fails if any other exit path uses 75 or 78.
 
 - **Summary lines once a minute.** The `[lifetime]` and `[relay]` lines printed on every 10 second sample. They print at most once a minute, and the relay rate covers the whole minute.

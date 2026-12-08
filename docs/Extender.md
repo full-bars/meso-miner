@@ -243,6 +243,8 @@ An extender forwards client traffic only to hosts on its allow list (the DNS car
 URNETWORK_EXTENDER_ALLOWED_HOSTS='example.com,*.example.org'
 ```
 
+A forward dial also passes the provider-local rule. The extender does not forward to the addresses of its own host or to the host's own small subnet, whatever the allow list says. See [Configuration](https://github.com/full-bars/meso-miner/wiki/Configuration) for the widths.
+
 ## Docker
 
 The default run command in [Docker Deployment](https://github.com/full-bars/meso-miner/wiki/Docker-Deployment) publishes no ports, so the extender could not be reached.
