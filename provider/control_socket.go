@@ -874,6 +874,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 			// The supersession records must not outlive a value nobody wrote:
 			// a later persist would drop the queued op with no replacement.
 			state.restoreSuperseded(supersededBefore)
+			drain.restoreFreshQueue()
 			// Restore both value and meta to preserve provenance.
 			state.mu.Lock()
 			if hadOld {
@@ -968,6 +969,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		if err := state.persist(); err != nil {
 			persistFailed = true
 			state.restoreSuperseded(supersededBefore)
+			drain.restoreFreshQueue()
 			// Restore both value and meta to preserve provenance.
 			if hadOld {
 				state.mu.Lock()
@@ -1055,6 +1057,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 			}
 			if err := state.persist(); err != nil {
 				state.restoreSuperseded(supersededBefore)
+				drain.restoreFreshQueue()
 				state.mu.Lock()
 				if hadOld {
 					state.values["proxy_audit"] = oldValue
