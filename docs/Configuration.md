@@ -159,7 +159,7 @@ cat ~/.urnetwork/events.log
 | :--- | :--- |
 | `~/.urnetwork/provider.sock` | Unix domain socket, owner-only `0600`. The live control plane `urnet-tools` talks to. |
 | `~/.urnetwork/provider_state.json` | Persisted runtime state. The provider is its single writer (atomic temp file + rename). |
-| `~/.urnetwork/pending_overrides.json` | Queue for changes made while the provider is stopped. Flock-guarded (the provider takes the same lock when it consumes the queue, so a change written during the merge cannot be lost), merged atomically on the next start, then removed. |
+| `~/.urnetwork/pending_overrides.json` | Queue for changes made while the provider is stopped. Flock-guarded (the provider takes the same lock when it consumes the queue, so a change written during the merge cannot be lost). The provider renames it to `pending_overrides.claimed.<seq>.<id>`, applies that batch once, saves the values with a receipt and deletes the claimed file. A receipted file is never applied again. At most 8 unapplied claimed files are kept. |
 | `~/.urnetwork/pending_overrides.rejected.json` | Queued changes the provider refused when it read the queue: a plain JSON list of `op`, `key`, `value`, `reason` and `at`, newest 50 kept. The reason is the provider's own message, cut at 200 bytes on a character boundary so the file stays readable. It is never deleted automatically. Fix the value, run the command again, then remove the file. `urnet-tools status` shows a warning row while it holds entries. |
 
 ```bash
