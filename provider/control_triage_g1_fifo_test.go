@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -32,5 +33,76 @@ func TestTriageG1FifoClaimDoesNotBlockThePlan(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("planControlOverlay blocked opening a FIFO under a claim name")
+	}
+}
+
+func TestTriageG1ClaimDirectoryDoesNotBlockFreshQueue(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(controlClaimPath(dir, 1, triageG1ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, controlQueueFile), []byte(`[{"op":"set","key":"node_name","value":"fresh"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan := planControlOverlay(dir, nil)
+	if plan.StopErr != nil {
+		t.Fatalf("claim directory stopped fresh queue planning: %v", plan.StopErr)
+	}
+	if len(plan.Batches) != 1 || plan.Batches[0].Claim != nil || len(plan.Batches[0].Ops) != 1 {
+		t.Fatalf("fresh queue plan = %+v, want its single batch", plan.Batches)
+	}
+}
+
+func TestTriageG1BeginQueueDrainRefusesFifoBeforeSuperseding(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".urnetwork")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	queue := filepath.Join(dir, controlQueueFile)
+	if err := syscall.Mkfifo(queue, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := newControlState().beginQueueDrain(map[string]bool{"node_name": true})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("beginQueueDrain accepted a FIFO queue")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("beginQueueDrain blocked opening a FIFO queue")
+	}
+	info, err := os.Lstat(queue)
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Fatalf("queue changed after rejected drain (info %v, err %v)", info, err)
+	}
+}
+
+func TestTriageG1RejectedArchiveFifoDoesNotBlockDrain(t *testing.T) {
+	home := withTempHome(t)
+	dir := filepath.Join(home, ".urnetwork")
+	archive := filepath.Join(dir, pendingOverridesRejectedFile)
+	if err := syscall.Mkfifo(archive, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	queue := writePendingOverrides(t, home, `[{"op":"set","key":"not_a_key","value":"bad"}]`)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mergePendingOverrides(newControlState())
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("drain blocked opening a FIFO refusal archive")
+	}
+	if claims, err := listControlClaims(dir); err != nil || len(claims) != 1 {
+		t.Fatalf("refused batch must remain claimed until its archive is usable: claims=%v err=%v (queue=%s)", claims, err, queue)
 	}
 }

@@ -360,11 +360,15 @@ func (s *controlState) beginQueueDrain(keys map[string]bool) (*controlMutationDr
 		release()
 		return nil, fmt.Errorf("the control queue %s in state directory %s cannot settle this change: the claimed override files cannot be listed, so nothing older can be proven gone: %w", path, dir, err)
 	}
+	backup, existed, err := readControlQueueFile(path)
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("the control queue %s in state directory %s cannot be read safely: %w", path, dir, err)
+	}
 	drain := s.drainControlQueue(path)
 	// Keep the bytes the rewrite is about to remove: if this mutation's own
 	// persist fails, the queued value it superseded must come back. A mutation
 	// nobody acknowledged must not take a queued value with it.
-	backup, existed := readControlQueueFile(path)
 	changed, err := supersedeFreshQueueOps(path, keys)
 	if err != nil {
 		release()
@@ -390,12 +394,15 @@ func (s *controlState) beginQueueDrain(keys map[string]bool) (*controlMutationDr
 
 // readControlQueueFile returns the fresh queue file's bytes, the restore point
 // a mutation whose own persist fails needs.
-func readControlQueueFile(path string) ([]byte, bool) {
-	data, err := os.ReadFile(path)
+func readControlQueueFile(path string) ([]byte, bool, error) {
+	data, err := readRegularControlFile(path)
 	if err != nil {
-		return nil, false
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
-	return data, true
+	return data, true, nil
 }
 
 // restoreFreshQueue puts the fresh queue file back the way the drain found it.
@@ -431,7 +438,7 @@ func supersedeFreshQueueOps(path string, keys map[string]bool) (bool, error) {
 	if len(keys) == 0 {
 		return false, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := readRegularControlFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return false, nil
@@ -896,7 +903,7 @@ type rejectedPendingOverride struct {
 // check before appending; the drain probes it once so a permanently broken
 // archive costs one attempt and one line per drain, not one per kept file.
 func checkRejectedOverridesArchive(dir string) error {
-	data, err := os.ReadFile(filepath.Join(dir, pendingOverridesRejectedFile))
+	data, err := readRegularControlFile(filepath.Join(dir, pendingOverridesRejectedFile))
 	switch {
 	case err == nil && len(data) > 0:
 		var existing []rejectedPendingOverride
@@ -928,7 +935,7 @@ func recordRejectedPendingOverrides(queuePath string, rejected []rejectedPending
 	}
 	path := filepath.Join(filepath.Dir(queuePath), pendingOverridesRejectedFile)
 	var existing []rejectedPendingOverride
-	data, err := os.ReadFile(path)
+	data, err := readRegularControlFile(path)
 	switch {
 	case err == nil && len(data) > 0:
 		if uerr := json.Unmarshal(data, &existing); uerr != nil {

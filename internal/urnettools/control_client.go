@@ -706,7 +706,7 @@ func queryControlOverride(p Provider, canonicalKey string) (value string, source
 
 	// Check pending_overrides.json
 	pendingPath := filepath.Join(p.StateDir, "pending_overrides.json")
-	if data, err := os.ReadFile(pendingPath); err == nil {
+	if data, err := readFileCapped(pendingPath, maxStateFileBytes); err == nil {
 		var ops []pendingOp
 		if json.Unmarshal(data, &ops) == nil {
 			for i := len(ops) - 1; i >= 0; i-- {

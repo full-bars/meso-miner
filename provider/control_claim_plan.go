@@ -159,6 +159,12 @@ func scanControlClaimDir(dir string) (controlClaimDirScan, error) {
 		if !strings.HasPrefix(name, controlClaimPrefix) {
 			continue
 		}
+		if entry.IsDir() {
+			// A directory in the claim namespace is not a batch. Report and
+			// skip it before the planner tries to read it as a claim file.
+			scan.Invalid = append(scan.Invalid, name)
+			continue
+		}
 		rest := strings.TrimPrefix(name, controlClaimPrefix)
 		parts := strings.Split(rest, ".")
 		claim, valid := parseControlClaimName(dir, name, parts)

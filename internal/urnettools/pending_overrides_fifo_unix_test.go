@@ -29,3 +29,20 @@ func TestReadFileCappedRefusesANonRegularFile(t *testing.T) {
 		t.Fatal("readFileCapped blocked on a fifo")
 	}
 }
+
+func TestQueryControlOverrideDoesNotBlockOnAFifoQueue(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "pending_overrides.json"), 0o600); err != nil {
+		t.Skipf("no fifo here: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _, _ = queryControlOverride(Provider{StateDir: dir}, "node_name")
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queryControlOverride blocked on a fifo queue")
+	}
+}
