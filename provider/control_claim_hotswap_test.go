@@ -146,3 +146,47 @@ func TestHotSwapInProcessAdoptCarriesClaimReceipts(t *testing.T) {
 		t.Fatalf("receipted claimed file survived the merge: %v", err)
 	}
 }
+
+// A socket write the parent acknowledged while an unprovable claim held an
+// older value records the supersession by key and sequence. The takeover's
+// in-process adopt replaces the value maps on the live state, so it has to
+// adopt those records too: the candidate's next persist otherwise writes its
+// spawn-time (empty) list and the older claimed value replays on the restart
+// after that.
+func TestHotSwapAdoptCarriesSupersessionRecords(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("needs non-root for EACCES")
+	}
+	_, dir := claimTestDir(t)
+	stubLiveSideEffect(t)
+	claim := controlClaimPath(dir, 1, "00112233445566778899aabbccddeeff")
+	if err := os.WriteFile(claim, []byte(`[{"op":"set","key":"node_name","value":"old"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(claim, 0); err != nil {
+		t.Fatal(err)
+	}
+	candidate := newControlState() // spawn-time snapshot, before the parent's write
+	parent := newControlState()
+	if resp := handleControlRequest(parent, controlRequest{Cmd: "set", Key: "node_name", Value: "new"}); !resp.OK {
+		t.Fatalf("parent set refused: %+v", resp)
+	}
+	reloaded, err := loadControlState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("reloaded records: keys=%+v ops=%+v", reloaded.supersededKeys, reloaded.superseded)
+	candidate.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded, reloaded.supersededKeys)
+	if err := candidate.persist(); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(claim, 0o600)
+	restarted, err := loadControlState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergePendingOverrides(restarted)
+	if v, _ := restarted.get("node_name"); v != "new" {
+		t.Errorf("after the takeover's persist the older claimed node_name=%q replayed over the parent's acknowledged new", v)
+	}
+}
