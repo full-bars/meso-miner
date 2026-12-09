@@ -115,7 +115,7 @@ On a host where OpenRC is the running init system, the lifecycle commands (`star
 | `set <key> <value>` | Set a runtime setting over the control socket. Prints `⚠ <key> requires a restart to take effect` when the provider reports the key has no live effect. Queued to `pending_overrides.json` when the provider is down. |
 | `set <key>` | Show one setting's current value. Reads are not logged at the provider, because `status` polls them on every invocation. |
 | `set <key> off` | Clear or disable the setting, depending on the key. Same queueing behavior. For `tls-hello`, `p2p-source-binding`, `p2p-forged-source-drop`, `h3`, `baseline`, `oom-cap`, `proxy-ipv6-probe`, `proxy-udp-ipv6` and `proxy-dualstack`, `off` is a stored value and does not clear the override. For other keys, such as `gogc` and `gomemlimit`, `off` returns the provider to its default instead of disabling anything. See each key's description. |
-| `unset <key>` | Clear a runtime setting so the provider follows its unit and code default again, including the keys where `off` is a value. Applies live over the control socket, or queues a clear for the next start when the provider is stopped. Confirm-gated. |
+| `unset <key>` | Clear a runtime setting so the provider follows its unit and code default again, including the keys where `off` is a value. Applies live over the control socket (the restart-only keys `profile`, `ramlogs` and `smart-dialer` take effect after a restart), or queues a clear for the next start when the provider is stopped. Confirm-gated. |
 | `get <key>` | Show one setting with where the answer came from: the live socket, `(queued)` in `pending_overrides.json`, `(stored)` in `provider_state.json`, or the startup default. |
 | `history [limit]` | Show the provider's command audit trail from its 1000-entry circular ring. Defaults to the last 50, maximum 100. |
 | `dashboard` | Rich terminal status panel: state indicators, active settings, proxy sources, and restart warnings. Aliases `dash`, `panel`. |
@@ -433,8 +433,12 @@ cannot replay a value.
 
 The queue and the live socket are ordered by the same lock. A socket `set`,
 `clear` or `proxy audit on|off` first applies the older queued changes, then the
-one you just sent, so the newer value is the one the next start keeps. A queued
-value for a key that a newer socket command wrote is dropped and never replayed.
+one you just sent, so the newer value is the one the next start keeps. An older queued
+value for the same key is applied first and then replaced by your value. Only a same-key
+value the drain could not commit is dropped when the socket command lands. If the
+provider is killed while a socket command is being saved, after the queued value
+for its key was dropped and before the new value was saved, both values are lost
+and the command is not acknowledged. Queue the value again.
 The provider checks a queued value the way the socket checks it, so a `set` value
 over 4 KiB is refused and archived with its reason.
 
@@ -453,7 +457,10 @@ probes the archive once per pass, so a permanent failure prints one line, not on
 per kept file.
 
 The guarantee holds across a process crash at any point. It does not cover power
-loss, which was not tested.
+loss, which was not tested. After a power loss that undoes the removal of a
+claimed file, the file can come back without its receipt. The provider replays
+nothing from it and stops applying queued changes at that file, and the log names
+it. Remove that file to continue.
 
 **Confirming the change registered.** The CLI's exit code only tells you the
 request was accepted. The provider logs the change itself, which is the
