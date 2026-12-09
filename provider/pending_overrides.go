@@ -101,8 +101,9 @@ func runControlClaimStageHook(stage string, claim *controlClaimFile) error {
 // claimed file is the record of the batch until its receipt is persisted: a
 // crash between the rename and the persist leaves a file the next start
 // applies, and a crash after the persist leaves a file the next start deletes
-// without applying it again. Claimed files are applied in sequence order, and
-// no new batch is claimed while an older claimed file is still on disk.
+// without applying it again. Claimed files are applied in sequence order. An
+// older file blocks fresh processing only while it may hold unapplied work the
+// drain cannot settle.
 //
 // The whole read-apply-persist-delete runs under the same cross-process
 // lock urnet-tools' queuePendingOverride holds when it appends to this file
@@ -262,10 +263,17 @@ func (s *controlState) drainControlQueue(path string) controlDrain {
 					batch.Claim.Path, batch.ReadErr)
 				continue
 			}
+			ops, err := readControlClaimOps(batch.Claim.Path)
+			if err != nil {
+				s.noticeQueueProblemOnce(batch.Claim.Path,
+					"[control] keeping the claimed queue file %s: it is already applied but cannot be read to archive its refusals: %s\n",
+					batch.Claim.Path, err)
+				continue
+			}
 			// A landed file kept because its refusals were not archived is
 			// removed only once they are. Its receipt proves the values landed,
 			// so no op is applied again here.
-			if refusals := pendingClaimRefusals(batch.Claim, batch.Ops); len(refusals) > 0 {
+			if refusals := pendingClaimRefusals(batch.Claim, ops); len(refusals) > 0 {
 				if archiveErr != nil {
 					// The drain's one notice already names the archive; an
 					// attempt per kept file cannot succeed and only grows the

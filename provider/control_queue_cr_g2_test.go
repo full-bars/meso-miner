@@ -49,7 +49,7 @@ func TestG2CommittedEffectsRunWhenTheFreshQueueCannotBeRewritten(t *testing.T) {
 }
 
 func tryFileLock(queue string) (func(), error) {
-	timer := time.NewTimer(20 * time.Millisecond)
+	timer := time.NewTimer(500 * time.Millisecond)
 	defer timer.Stop()
 	type result struct {
 		release func()
@@ -58,20 +58,39 @@ func tryFileLock(queue string) (func(), error) {
 	ready := make(chan result, 1)
 	go func() {
 		release, err := acquirePendingOverridesLock(queue)
-		select {
-		case ready <- result{release: release, err: err}:
-		case <-timer.C:
-			if release != nil {
-				release()
-			}
-		}
+		ready <- result{release: release, err: err}
 	}()
 	select {
 	case got := <-ready:
 		return got.release, got.err
 	case <-timer.C:
+		go func() {
+			got := <-ready
+			if got.release != nil {
+				got.release()
+			}
+		}()
 		return nil, fmt.Errorf("queue lock is held")
 	}
+}
+
+func TestTryFileLockReleasesAcquisitionAfterTimeout(t *testing.T) {
+	queue := filepath.Join(t.TempDir(), controlQueueFile)
+	heldRelease, err := acquirePendingOverridesLock(queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release, err := tryFileLock(queue); err == nil {
+		release()
+		heldRelease()
+		t.Fatal("tryFileLock acquired a lock that was already held")
+	}
+	heldRelease()
+	release, err := tryFileLock(queue)
+	if err != nil {
+		t.Fatalf("the timed-out acquisition stranded the queue lock: %v", err)
+	}
+	release()
 }
 
 // An invalid queued op can never apply, so a socket write for the same key must
@@ -173,8 +192,10 @@ func TestG2DrainedCarrierRestartRunsAfterTheQueueLockIsReleased(t *testing.T) {
 
 	var mu sync.Mutex
 	lockHeldDuringRestart := false
+	hookDone := make(chan struct{})
 	prev := restartExtenderRoleCarriers
 	restartExtenderRoleCarriers = func() error {
+		defer close(hookDone)
 		release, err := tryFileLock(queue)
 		mu.Lock()
 		defer mu.Unlock()
@@ -190,6 +211,11 @@ func TestG2DrainedCarrierRestartRunsAfterTheQueueLockIsReleased(t *testing.T) {
 	state := newControlState()
 	if resp := handleControlRequest(state, controlRequest{Cmd: "set", Key: "node_name", Value: "zz"}); !resp.OK {
 		t.Fatalf("set refused: %+v", resp)
+	}
+	select {
+	case <-hookDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("carrier restart hook did not complete")
 	}
 	mu.Lock()
 	defer mu.Unlock()

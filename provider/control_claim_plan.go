@@ -21,6 +21,8 @@ const controlClaimPrefix = "pending_overrides.claimed."
 const maxLiveControlClaims = 8
 const maxStrayClaimReservation = uint64(1) << 62
 
+var controlClaimStat = os.Stat
+
 type controlClaimFile struct {
 	Path string
 	Seq  uint64
@@ -374,7 +376,14 @@ func planControlOverlay(dir string, applied *controlAppliedClaims) controlOverla
 			return plan
 		}
 		claim := claim
-		plan.Batches = append(plan.Batches, controlPlannedBatch{Claim: &claim, Ops: ops, Landed: landed})
+		if landed {
+			// The receipt is enough to plan past a landed claim. Keep its
+			// identity, not its decoded payload; the drain rereads one such file
+			// at a time only if it needs to retry refusal archiving.
+			plan.Batches = append(plan.Batches, controlPlannedBatch{Claim: &claim, Landed: true})
+			continue
+		}
+		plan.Batches = append(plan.Batches, controlPlannedBatch{Claim: &claim, Ops: ops})
 	}
 	queuePath := filepath.Join(dir, controlQueueFile)
 	data, err := readRegularControlFile(queuePath)
@@ -717,7 +726,7 @@ func controlSupersededSeen(list []supersededControlOp, claim controlClaimFile, i
 // I/O error) says nothing, and a record or receipt dropped on it would be
 // missing when the file turns out to survive.
 func controlClaimGone(path string) bool {
-	_, err := os.Stat(path)
+	_, err := controlClaimStat(path)
 	return err != nil && errors.Is(err, fs.ErrNotExist)
 }
 

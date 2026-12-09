@@ -44,7 +44,13 @@ func TestMergePendingOverridesKeepsOpQueuedDuringMerge(t *testing.T) {
 	path := writePendingOverrides(t, home, `[{"op":"set","key":"node_name","value":"nyc-1"}]`)
 
 	appended := make(chan error, 1)
+	queueLockBlocked := false
 	pendingOverridesAfterReadHook = func() {
+		if release, err := tryFileLock(path); err != nil {
+			queueLockBlocked = true
+		} else {
+			release()
+		}
 		go func() {
 			appended <- appendQueuedOpLikeClient(path, pendingOp{Op: "set", Key: "gomemlimit", Value: "1GiB"})
 		}()
@@ -61,6 +67,9 @@ func TestMergePendingOverridesKeepsOpQueuedDuringMerge(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the append queued during the merge never completed")
+	}
+	if !queueLockBlocked {
+		t.Fatal("second queue lock acquisition succeeded while merge was paused")
 	}
 
 	if v, ok := state.get("node_name"); !ok || v != "nyc-1" {
