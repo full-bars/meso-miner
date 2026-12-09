@@ -3,8 +3,6 @@ package urnettools
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 )
 
@@ -15,30 +13,6 @@ const maxRejectedFileBytes = 4 << 20
 
 // maxProviderStateReadBytes caps the read of provider_state.json for the same reason.
 const maxProviderStateReadBytes = 32 << 20
-
-// readFileCapped reads at most max bytes. A longer file is an error, and no
-// more than max+1 bytes are ever held.
-func readFileCapped(path string, max int64) ([]byte, error) {
-	// A FIFO or a device would block the open or the read, so look first.
-	if info, err := os.Stat(path); err != nil {
-		return nil, err
-	} else if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, max)
-	}
-	return data, nil
-}
 
 // rejectedPendingOverridesFile is where the provider keeps the queued
 // overrides it refused at startup, beside pending_overrides.json. It is a
@@ -57,11 +31,11 @@ type rejectedPendingOverrideEntry struct {
 // readRejectedPendingOverrides reads the provider's record of queued overrides
 // it refused. It takes no lock and writes nothing: the provider replaces the
 // file with a rename, so a reader sees either the old or the new list.
-func readRejectedPendingOverrides(stateDir string) []rejectedPendingOverrideEntry {
-	if stateDir == "" {
+func readRejectedPendingOverrides(p Provider) []rejectedPendingOverrideEntry {
+	if p.StateDir == "" {
 		return nil
 	}
-	data, err := readFileCapped(filepath.Join(stateDir, rejectedPendingOverridesFile), maxRejectedFileBytes)
+	data, err := readPinnedStateFile(p, rejectedPendingOverridesFile, maxRejectedFileBytes)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
@@ -76,7 +50,7 @@ func readRejectedPendingOverrides(stateDir string) []rejectedPendingOverrideEntr
 // queued override at startup. The operator queued it and was told the queue
 // accepted it, so the reason has to be visible without hunting for the file.
 func printRejectedOverridesWarning(p Provider) {
-	entries := readRejectedPendingOverrides(p.StateDir)
+	entries := readRejectedPendingOverrides(p)
 	if len(entries) == 0 {
 		return
 	}
