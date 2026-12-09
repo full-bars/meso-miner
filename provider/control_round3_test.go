@@ -7,8 +7,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/urnetwork/connect"
 )
 
 // The bytes of the queue are the restore point for a failed change. A read that
@@ -211,5 +214,44 @@ func TestRejectedArchiveKeepsAnOrdinaryValueWhole(t *testing.T) {
 	}
 	if !strings.Contains(string(data), fmt.Sprintf("%q", value)) {
 		t.Fatal("a value inside the set limit was cut")
+	}
+}
+
+// The short aliases name the same tiers everywhere, the device sizing included.
+func TestTurboProfileAliasSizesTheDevice(t *testing.T) {
+	for alias, canonical := range map[string]string{"v4": "turbo-v4", "v8": "turbo-v8", " TURBO-V4 ": "turbo-v4"} {
+		size := func(profile string) (*connect.ClientSettings, *connect.LocalUserNatSettings) {
+			t.Setenv("URNETWORK_PROFILE", profile)
+			client := connect.DefaultClientSettings()
+			nat := connect.DefaultLocalUserNatSettings()
+			applyTurboSettings(client, nat)
+			return client, nat
+		}
+		wantClient, wantNat := size(canonical)
+		gotClient, gotNat := size(alias)
+		if gotNat.TcpBufferSettings.MaxWindowSize != wantNat.TcpBufferSettings.MaxWindowSize ||
+			gotClient.WebRtcSettings.ReceiveBufferSize != wantClient.WebRtcSettings.ReceiveBufferSize {
+			t.Errorf("profile %q sized window=%d webrtc=%d, want %q's %d and %d", alias,
+				gotNat.TcpBufferSettings.MaxWindowSize, gotClient.WebRtcSettings.ReceiveBufferSize, canonical,
+				wantNat.TcpBufferSettings.MaxWindowSize, wantClient.WebRtcSettings.ReceiveBufferSize)
+		}
+	}
+}
+
+// The turbo memory limit follows the same aliases as the buffer sizing.
+func TestTurboProfileAliasSetsTheMemoryLimit(t *testing.T) {
+	t.Setenv("GOMEMLIMIT", "")
+	orig := globalControlState
+	globalControlState = newControlState()
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() {
+		globalControlState = orig
+		debug.SetMemoryLimit(previous)
+	})
+	debug.SetMemoryLimit(math.MaxInt64)
+	t.Setenv("URNETWORK_PROFILE", "v4")
+	applyTurboMemoryLimit("v4", 0)
+	if debug.SetMemoryLimit(-1) == math.MaxInt64 {
+		t.Fatal("profile v4 left the memory limit unset")
 	}
 }

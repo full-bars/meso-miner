@@ -362,8 +362,27 @@ var effectiveRAMLimit = func() (int64, bool) {
 	return connect.EffectiveRAMLimitKnown()
 }
 
+// canonicalProfileName maps the short aliases the control socket accepts onto
+// the tier names. The socket stores the long form, but an environment variable
+// or a value queued while the provider was stopped arrives as written.
+func canonicalProfileName(value string) string {
+	switch name := strings.ToLower(strings.TrimSpace(value)); name {
+	case "v4":
+		return "turbo-v4"
+	case "v8":
+		return "turbo-v8"
+	default:
+		return name
+	}
+}
+
+// effectiveProfile is URNETWORK_PROFILE, canonicalized.
+func effectiveProfile() string {
+	return canonicalProfileName(os.Getenv("URNETWORK_PROFILE"))
+}
+
 func applyTurboSettings(clientSettings *connect.ClientSettings, localUserNatSettings *connect.LocalUserNatSettings) {
-	profile := os.Getenv("URNETWORK_PROFILE")
+	profile := effectiveProfile()
 	var windowSize uint32
 	var queueBytes connect.ByteCount
 	switch profile {
@@ -424,6 +443,7 @@ func init() {
 // version of this code only checked the env var and silently clobbered a
 // persisted gomemlimit back to the turbo default on the next proxy add.
 func applyTurboMemoryLimit(profile string, maxMemory connect.ByteCount) {
+	profile = canonicalProfileName(profile)
 	if profile != "turbo-v4" && profile != "turbo-v8" {
 		return
 	}
@@ -4536,7 +4556,7 @@ func provide(opts docopt.Opts) {
 		<-ctx.Done()
 	}()
 
-	if profile := os.Getenv("URNETWORK_PROFILE"); profile == "turbo-v4" || profile == "turbo-v8" {
+	if profile := effectiveProfile(); profile == "turbo-v4" || profile == "turbo-v8" {
 		var windowMiB, queueMiB uint32
 		switch profile {
 		case "turbo-v4":
