@@ -23,6 +23,12 @@ import (
 	"github.com/urnetwork/connect/gossip"
 )
 
+// maxControlSetValue is the largest accepted "set" value. The socket refuses a
+// longer one before the handler sees it, and the queue applies the same cap, so
+// a value a CLI could not send over the socket cannot arrive through
+// pending_overrides.json either.
+const maxControlSetValue = 4 * 1024
+
 // controlSocketPath returns ~/.urnetwork/provider.sock — the Unix domain
 // socket urnet-tools talks to instead of writing override files directly.
 // The provider is the only writer of its own settings (see controlState);
@@ -276,7 +282,7 @@ func handleControlConn(conn net.Conn, state *controlState) {
 			continue
 		}
 		// 5. Max value size: 4 KiB for set values.
-		if req.Cmd == "set" && len(req.Value) > 4*1024 {
+		if req.Cmd == "set" && len(req.Value) > maxControlSetValue {
 			enc.Encode(controlResponse{OK: false, Error: "value too large (max 4 KiB)"})
 			continue
 		}

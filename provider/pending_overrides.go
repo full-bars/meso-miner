@@ -651,6 +651,9 @@ func applyPendingOverridesOps(state *controlState, ops []pendingOp, claim *contr
 func validateQueuedControlOp(op pendingOp) error {
 	switch op.Op {
 	case "set":
+		if len(op.Value) > maxControlSetValue {
+			return fmt.Errorf("value too large (max %d bytes)", maxControlSetValue)
+		}
 		if !controlKeys[op.Key] {
 			return fmt.Errorf("unknown control key %q", op.Key)
 		}
