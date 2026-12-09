@@ -3410,7 +3410,7 @@ func provide(opts docopt.Opts) {
 	// socket for new commands. This must run in the normal startup path —
 	// not just the HotSwap candidate path (see merge in hotswap branch).
 	queueMergedAt := time.Now()
-	mergePendingOverrides(globalControlState)
+	mergePendingOverridesAtStartup(globalControlState)
 	applyPersistedRuntimeTuning(globalControlState)
 	initPersistentErrors()
 	// Restore the cumulative /metrics counters (traffic, transports,
@@ -4393,7 +4393,7 @@ func provide(opts docopt.Opts) {
 					// protects.
 					globalControlState.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded, reloaded.supersededKeys)
 				}
-				mergePendingOverrides(globalControlState)
+				mergePendingOverridesAtStartup(globalControlState)
 				applyPersistedRuntimeTuning(globalControlState)
 
 				// The parent flushed its final audit entries before the
