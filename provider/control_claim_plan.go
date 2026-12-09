@@ -386,6 +386,12 @@ func controlOverlayValues(values map[string]string, plan controlOverlayPlan, sup
 			continue
 		}
 		for i, op := range batch.Ops {
+			// The merge refuses an op the queue validator rejects and keeps the
+			// stored value, so the overlay must skip it too or the startup seed
+			// exports a value the merge never kept.
+			if validateQueuedControlOp(op) != nil {
+				continue
+			}
 			if batch.Claim != nil && (controlSupersededSeen(superseded, *batch.Claim, i) ||
 				controlKeySupersededSeen(supersededKeys, *batch.Claim, op.Key)) {
 				continue

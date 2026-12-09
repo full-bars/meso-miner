@@ -97,28 +97,17 @@ func replayPendingTlsHello(state *controlState) {
 		return
 	}
 	plan := planControlOverlay(dir, state.claimReceipts())
-	value := ""
-	found := false
-	for _, batch := range plan.Batches {
-		if batch.Landed {
-			continue
+	snap := state.snapshotValues()
+	overlay := controlOverlayValues(snap.values, plan, snap.superseded, snap.supersededKeys)
+	if value, ok := overlay["tls_hello"]; ok {
+		if stored, had := snap.values["tls_hello"]; !had || stored != value {
+			_ = state.setWithValue("tls_hello", value, SourcePending)
 		}
-		for _, op := range batch.Ops {
-			if op.Key != "tls_hello" {
-				continue
-			}
-			switch op.Op {
-			case "set":
-				value, found = op.Value, true
-			case "clear":
-				value, found = "", false
-			}
-		}
-	}
-	if !found {
 		return
 	}
-	if err := state.setWithValue("tls_hello", value, SourcePending); err != nil {
-		return
+	if _, had := snap.values["tls_hello"]; had {
+		// A queued clear is the last word: hand the decision back to the
+		// environment, as the merge would.
+		_ = state.clear("tls_hello")
 	}
 }
