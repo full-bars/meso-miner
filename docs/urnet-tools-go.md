@@ -422,16 +422,30 @@ urnet-tools set node-name off
 
 **When the provider is stopped**, the change is written to
 `~/.urnetwork/pending_overrides.json` instead (flock-guarded, so the CLI and the
-installer's shell helpers cannot lose each other's writes) and merged atomically
-on the next start. The queue and the live socket are ordered by that same lock: a
-socket `set`, `clear` or `proxy audit on|off` first applies the older queued
-changes, then the one you just sent, so the newer value is the one the next start
-keeps. The provider never refuses a change because of the queue and never stops
-for it: a queued change it cannot commit stays on disk and is retried on the next
-start (or the next command), and a queued value for a key a newer socket command
-wrote is superseded rather than replayed. A claimed file that cannot be read as a
-list of changes is left in place for inspection and reported once per start;
-`get`, `status` and the other read commands always answer.
+installer's shell helpers cannot lose each other's writes). The provider applies
+a queued change once. At start it renames the file to
+`pending_overrides.claimed.<seq>.<id>`, applies that batch, saves the values with
+a receipt for the batch, then deletes the claimed file. A claimed file with a
+receipt is never applied again, so a crash, a restart or a hot swap cannot
+replay a value.
+
+The queue and the live socket are ordered by the same lock. A socket `set`,
+`clear` or `proxy audit on|off` first applies the older queued changes, then the
+one you just sent, so the newer value is the one the next start keeps. A queued
+value for a key that a newer socket command wrote is dropped and never replayed.
+
+The provider never stops because of the queue, and `get`, `status` and the other
+read commands always answer. A socket write is refused only when the provider
+cannot take the queue lock or cannot rewrite `pending_overrides.json`. The error
+names the queue file and the state directory. A claimed file the provider cannot
+read, or cannot prove was applied, stays in place and is reported once per
+start. The provider keeps at most 8 unapplied claimed files. A refused queued
+value is written to `pending_overrides.rejected.json`. If that write fails, the
+accepted values still apply and the claimed file stays until the refusals are
+archived.
+
+The guarantee holds across a process crash at any point. It does not cover power
+loss, which was not tested.
 
 **Confirming the change registered.** The CLI's exit code only tells you the
 request was accepted. The provider logs the change itself, which is the
@@ -440,7 +454,7 @@ authoritative confirmation:
 ```text
 ⚙️ [control] set node-name=atl-1 (was unset)
 ⚙️ [control] cleared node-name (was atl-1)
-⚙️ [control] applied 2 queued override(s) from pending_overrides.json: profile=v8, cleared gogc
+⚙️ [control] applied 2 queued override(s) from pending_overrides.claimed.00000000000000000001.4f1c0a9e7d2b4c6f8a0e2d4b6c8a0e2d: profile=v8, cleared gogc
 ```
 
 Rejected changes log too, so a setting that did not take explains itself:
