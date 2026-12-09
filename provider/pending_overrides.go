@@ -368,15 +368,15 @@ func (s *controlState) beginQueueDrain(keys map[string]bool) (*controlMutationDr
 		release()
 		return nil, fmt.Errorf("the control queue %s in state directory %s cannot settle this change: the claimed override files cannot be listed, so nothing older can be proven gone: %w", path, dir, err)
 	}
-	backup, existed, err := readControlQueueFile(path)
-	if err != nil {
-		release()
-		return nil, fmt.Errorf("the control queue %s in state directory %s cannot be read safely: %w", path, dir, err)
-	}
 	drain := s.drainControlQueue(path)
 	// Keep the bytes the rewrite is about to remove: if this mutation's own
 	// persist fails, the queued value it superseded must come back. A mutation
 	// nobody acknowledged must not take a queued value with it.
+	backup, existed, err := readControlQueueFile(path)
+	if err != nil {
+		release()
+		return &controlMutationDrain{Effects: drain.Effects}, fmt.Errorf("the control queue %s in state directory %s cannot be read safely: %w", path, dir, err)
+	}
 	changed, err := supersedeFreshQueueOps(path, keys)
 	if err != nil {
 		release()
