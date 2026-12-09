@@ -22,6 +22,35 @@ func readRejectedFile(t *testing.T, home string) []rejectedPendingOverride {
 	return got
 }
 
+// readQueuedOps reads pending_overrides.json back as the ops it holds.
+func readQueuedOps(t *testing.T, path string) []pendingOp {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read queue: %v", err)
+	}
+	var ops []pendingOp
+	if err := json.Unmarshal(data, &ops); err != nil {
+		t.Fatalf("parse queue: %v", err)
+	}
+	return ops
+}
+
+// onlyClaimPath returns the one claimed batch left in dir. It fails when there
+// is none or more than one, which is itself the invariant under test: a merge
+// never leaves two live claims behind.
+func onlyClaimPath(t *testing.T, dir string) string {
+	t.Helper()
+	claims, err := listControlClaims(dir)
+	if err != nil {
+		t.Fatalf("list claims: %v", err)
+	}
+	if len(claims) != 1 {
+		t.Fatalf("claimed files = %d, want 1", len(claims))
+	}
+	return claims[0].Path
+}
+
 // A queued op the provider refuses must be kept, not deleted with the batch:
 // the operator saw success from urnet-tools and needs a trace of why the value
 // never applied.
