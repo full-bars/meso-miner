@@ -122,7 +122,7 @@ func TestHotSwapInProcessAdoptCarriesClaimReceipts(t *testing.T) {
 		t.Fatalf("loadControlState: %v", err)
 	}
 	candidate := newControlState()
-	candidate.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded)
+	candidate.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded, reloaded.supersededKeys)
 	if candidate.claimReceipts() == nil || len(candidate.claimReceipts().Receipts) != 1 {
 		t.Fatalf("adopted receipts = %+v, want the parent's", candidate.claimReceipts())
 	}
