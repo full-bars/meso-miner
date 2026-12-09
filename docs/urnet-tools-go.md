@@ -425,24 +425,32 @@ urnet-tools set node-name off
 installer's shell helpers cannot lose each other's writes). The provider applies
 a queued change once. At start it renames the file to
 `pending_overrides.claimed.<seq>.<id>`, applies that batch, saves the values with
-a receipt for the batch, then deletes the claimed file. A claimed file with a
-receipt is never applied again, so a crash, a restart or a hot swap cannot
-replay a value.
+a receipt for the batch, then deletes the claimed file. The new claim takes a
+sequence past every receipt, every claimed name and every superseded key record,
+so a record left by an old claim cannot discard a newer queued value. A claimed
+file with a receipt is never applied again, so a crash, a restart or a hot swap
+cannot replay a value.
 
 The queue and the live socket are ordered by the same lock. A socket `set`,
 `clear` or `proxy audit on|off` first applies the older queued changes, then the
 one you just sent, so the newer value is the one the next start keeps. A queued
 value for a key that a newer socket command wrote is dropped and never replayed.
+The provider checks a queued value the way the socket checks it, so a `set` value
+over 4 KiB is refused and archived with its reason.
 
 The provider never stops because of the queue, and `get`, `status` and the other
 read commands always answer. A socket write is refused only when the provider
-cannot take the queue lock or cannot rewrite `pending_overrides.json`. The error
-names the queue file and the state directory. A claimed file the provider cannot
-read, or cannot prove was applied, stays in place and is reported once per
-start. The provider keeps at most 8 unapplied claimed files. A refused queued
-value is written to `pending_overrides.rejected.json`. If that write fails, the
-accepted values still apply and the claimed file stays until the refusals are
-archived.
+cannot take the queue lock, cannot list the directory that holds the claimed
+override files, or cannot rewrite `pending_overrides.json`. In the listing case
+it cannot prove that no older unapplied claim survives the write, so it saves
+nothing for that one command. The error names the queue file and the state
+directory. A claimed file the provider cannot read, or cannot prove was applied,
+stays in place and is reported once per start. The provider keeps at most 8
+unapplied claimed files. A refused queued value is written to
+`pending_overrides.rejected.json`. If that write fails, the accepted values still
+apply and the claimed file stays until the refusals are archived. The provider
+probes the archive once per pass, so a permanent failure prints one line, not one
+per kept file.
 
 The guarantee holds across a process crash at any point. It does not cover power
 loss, which was not tested.
