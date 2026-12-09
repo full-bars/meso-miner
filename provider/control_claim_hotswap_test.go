@@ -180,6 +180,12 @@ func TestHotSwapAdoptCarriesSupersessionRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("reloaded records: keys=%+v ops=%+v", reloaded.supersededKeys, reloaded.superseded)
+	if len(reloaded.supersededKeys) != 1 || reloaded.supersededKeys[0].Key != "node_name" {
+		t.Fatalf("reloaded key records = %+v, want node_name supersession", reloaded.supersededKeys)
+	}
+	if _, err := os.Stat(claim); err != nil {
+		t.Fatalf("parent's claim is absent before adoption is persisted: %v", err)
+	}
 	candidate.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded, reloaded.supersededKeys)
 	if err := candidate.persist(); err != nil {
 		t.Fatal(err)
@@ -192,12 +198,6 @@ func TestHotSwapAdoptCarriesSupersessionRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	mergePendingOverrides(restarted)
-	if len(reloaded.supersededKeys) != 1 || reloaded.supersededKeys[0].Key != "node_name" {
-		t.Fatalf("reloaded key records = %+v, want node_name supersession", reloaded.supersededKeys)
-	}
-	if _, err := os.Stat(claim); err != nil {
-		t.Fatalf("parent's claim was not left for replay check: %v", err)
-	}
 	if v, _ := restarted.get("node_name"); v != "new" {
 		t.Errorf("after the takeover's persist the older claimed node_name=%q replayed over the parent's acknowledged new", v)
 	}

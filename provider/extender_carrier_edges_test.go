@@ -160,12 +160,12 @@ func TestExtenderCarrierRestartEffectiveAndPersistFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := handleControlRequest(state, controlRequest{Cmd: "set", Key: "extender_udp443", Value: "off"})
-	if res.OK || m.Role() == temporaryRole || m.Role().config.disabledCarriers["udp 443"] {
+	if res.OK || !strings.Contains(res.Error, "failed to persist") || m.Role() == temporaryRole || m.Role().config.disabledCarriers["udp 443"] {
 		t.Fatal("failed write did not restore the role after a concurrent replacement")
 	}
 	before := m.Role()
 	res = handleControlRequest(state, controlRequest{Cmd: "set", Key: "extender_udp443", Value: "off"})
-	if res.OK || m.Role() != before || m.Role().config.disabledCarriers["udp 443"] {
+	if res.OK || !strings.Contains(res.Error, "failed to persist") || m.Role() != before || m.Role().config.disabledCarriers["udp 443"] {
 		t.Fatalf("failed set must restore the role: %+v", res)
 	}
 	if _, ok := state.get("extender_udp443"); ok {
@@ -177,7 +177,7 @@ func TestExtenderCarrierRestartEffectiveAndPersistFailure(t *testing.T) {
 	m.RestartCarriers()
 	before = m.Role()
 	res = handleControlRequest(state, controlRequest{Cmd: "clear", Key: "extender_udp443"})
-	if res.OK || m.Role() != before || !m.Role().config.disabledCarriers["udp 443"] {
+	if res.OK || !strings.Contains(res.Error, "failed to persist") || m.Role() != before || !m.Role().config.disabledCarriers["udp 443"] {
 		t.Fatalf("failed clear must restore the role: %+v", res)
 	}
 	if value, ok := state.get("extender_udp443"); !ok || value != "off" {

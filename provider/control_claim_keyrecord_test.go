@@ -89,6 +89,9 @@ func TestKeyRecordSeqReuseDropsNewerQueuedValue(t *testing.T) {
 	if resp := handleControlRequest(state, controlRequest{Cmd: "set", Key: "node_name", Value: "sock"}); !resp.OK {
 		t.Fatalf("set refused: %+v", resp)
 	}
+	if len(state.supersededKeys) != 1 {
+		t.Fatalf("superseded-key records = %+v, want the socket write's sequence bound", state.supersededKeys)
+	}
 	t.Logf("records after socket set: %+v", state.supersededKeys)
 	// The operator removes the stuck file the log told them about.
 	_ = os.Chmod(c2, 0o600)
@@ -134,8 +137,13 @@ func TestKeyRecordSeqReuseWithKeptLandedFile(t *testing.T) {
 	if resp := handleControlRequest(state, controlRequest{Cmd: "set", Key: "node_name", Value: "sock"}); !resp.OK {
 		t.Fatalf("set refused: %+v", resp)
 	}
+	if len(state.supersededKeys) != 1 {
+		t.Fatalf("superseded-key records = %+v, want the socket write's sequence bound", state.supersededKeys)
+	}
 	t.Logf("records after socket set: %+v receipts %+v", state.supersededKeys, state.claimReceipts())
-	_ = os.Chmod(c2, 0o600)
+	if err := os.Chmod(c2, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(c2); err != nil {
 		t.Fatal(err)
 	}
