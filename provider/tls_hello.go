@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 
@@ -84,31 +83,42 @@ func initTlsHelloForCommand() {
 // a `set tls-hello go` made on a stopped or fresh node holds for auth and claim
 // too. It reads the file and leaves it in place: provide() still merges and
 // removes it later.
+//
+// The overlay comes from the same read-only planner the startup seed and the
+// merge use, so a queue this process already claimed, and a batch an earlier
+// crash left claimed but uncommitted, reach the hello decision in the same order
+// they would reach the state.
 func replayPendingTlsHello(state *controlState) {
 	if state == nil {
 		return
 	}
-	path, err := pendingOverridesPath()
+	dir, err := controlStateDir()
 	if err != nil {
 		return
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var ops []pendingOp
-	if json.Unmarshal(data, &ops) != nil {
-		return
-	}
-	for _, op := range ops {
-		if op.Key != "tls_hello" {
+	plan := planControlOverlay(dir, state.claimReceipts())
+	value := ""
+	found := false
+	for _, batch := range plan.Batches {
+		if batch.Landed {
 			continue
 		}
-		switch op.Op {
-		case "set":
-			state.setWithValue(op.Key, op.Value, SourcePending)
-		case "clear":
-			state.clear(op.Key)
+		for _, op := range batch.Ops {
+			if op.Key != "tls_hello" {
+				continue
+			}
+			switch op.Op {
+			case "set":
+				value, found = op.Value, true
+			case "clear":
+				value, found = "", false
+			}
 		}
+	}
+	if !found {
+		return
+	}
+	if err := state.setWithValue("tls_hello", value, SourcePending); err != nil {
+		return
 	}
 }
