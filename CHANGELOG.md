@@ -11,6 +11,7 @@
 
 ### Added
 
+- **`provider head-status` finds the chain without flags.** `--substrate` and `--rpc` still win when given. Without them the command reads `URNETWORK_SUBSTRATE` and `URNETWORK_RPC` (comma separated, in order), and otherwise the public mainnet endpoints `https://archive.chain.opentensor.ai` then `https://lite.chain.opentensor.ai`. The register, publish, bind, sign and revoke commands keep their explicit flags.
 - **Optional post-quantum client identity key in the protocol.** `ClientKey` gains a `post_quantum_key` field at 3, and the protocol defines the `ClientPostQuantumKey` message and the `ClientPostQuantumKeyKind` enum. No code reads or writes the field yet.
 
 ### Fixed
