@@ -247,7 +247,7 @@ func (s *controlState) drainControlQueue(path string) controlDrain {
 				drain.recordUnapplied(claim, batch.Ops)
 				return drain
 			}
-			applied, ok := s.finalizeControlClaim(claim, batch.Ops, archiveErr)
+			applied, ok := s.finalizeControlClaim(claim, batch.Ops, &archiveErr)
 			drain.Effects = append(drain.Effects, applied...)
 			if !ok {
 				drain.recordUnapplied(claim, batch.Ops)
@@ -256,6 +256,12 @@ func (s *controlState) drainControlQueue(path string) controlDrain {
 			continue
 		}
 		if batch.Landed {
+			if batch.ReadErr != nil {
+				s.noticeQueueProblemOnce(batch.Claim.Path,
+					"[control] keeping the claimed queue file %s: it is already applied but cannot be read to archive its refusals: %s\n",
+					batch.Claim.Path, batch.ReadErr)
+				continue
+			}
 			// A landed file kept because its refusals were not archived is
 			// removed only once they are. Its receipt proves the values landed,
 			// so no op is applied again here.
@@ -267,6 +273,7 @@ func (s *controlState) drainControlQueue(path string) controlDrain {
 					continue
 				}
 				if err := recordRejectedPendingOverrides(batch.Claim.Path, refusals); err != nil {
+					archiveErr = err
 					s.noticeQueueProblemOnce(batch.Claim.Path+"#refusals",
 						"[control] keeping the claimed queue file %s: its refusals are not archived yet: %s\n",
 						batch.Claim.Path, err)
@@ -280,7 +287,7 @@ func (s *controlState) drainControlQueue(path string) controlDrain {
 			tlog("[control] removed the claimed queue file %s, already applied\n", batch.Claim.Path)
 			continue
 		}
-		applied, ok := s.finalizeControlClaim(batch.Claim, batch.Ops, archiveErr)
+		applied, ok := s.finalizeControlClaim(batch.Claim, batch.Ops, &archiveErr)
 		drain.Effects = append(drain.Effects, applied...)
 		if !ok {
 			drain.recordUnapplied(batch.Claim, batch.Ops)
@@ -361,7 +368,7 @@ func (s *controlState) beginQueueDrain(keys map[string]bool) (*controlMutationDr
 	changed, err := supersedeFreshQueueOps(path, keys)
 	if err != nil {
 		release()
-		return nil, fmt.Errorf("the control queue %s in state directory %s holds overrides this process could not settle or rewrite: %w", path, dir, err)
+		return &controlMutationDrain{Effects: drain.Effects}, fmt.Errorf("the control queue %s in state directory %s holds overrides this process could not settle or rewrite: %w", path, dir, err)
 	}
 	if changed {
 		tlog("[control] dropped the queued override(s) for the key(s) this change writes from %s: the socket value is newer\n", filepath.Base(path))
@@ -438,7 +445,7 @@ func supersedeFreshQueueOps(path string, keys map[string]bool) (bool, error) {
 	}
 	kept := make([]pendingOp, 0, len(ops))
 	for _, op := range ops {
-		if keys[op.Key] {
+		if keys[op.Key] && validateQueuedControlOp(op) == nil {
 			continue
 		}
 		kept = append(kept, op)
@@ -494,7 +501,7 @@ func planHasFreshQueue(plan controlOverlayPlan) bool {
 // memory, its claimed file stays on disk and the caller must not apply a newer
 // batch. A socket mutation that lands afterwards supersedes the ops for the keys
 // it writes, so nothing replays over it.
-func (s *controlState) finalizeControlClaim(claim *controlClaimFile, ops []pendingOp, archiveErr error) ([]mergedPendingOverride, bool) {
+func (s *controlState) finalizeControlClaim(claim *controlClaimFile, ops []pendingOp, archiveErr *error) ([]mergedPendingOverride, bool) {
 	s.txMu.Lock()
 	defer s.txMu.Unlock()
 	before := s.snapshotValues()
@@ -512,7 +519,7 @@ func (s *controlState) finalizeControlClaim(claim *controlClaimFile, ops []pendi
 	// an entry it already wrote.
 	archiveFailed := false
 	if len(rejected) > 0 {
-		if archiveErr != nil {
+		if *archiveErr != nil {
 			// The drain probed the archive once and it cannot be used, so
 			// this batch is committed and kept without a second attempt and
 			// without a second line: every kept file shares the one notice.
@@ -526,6 +533,7 @@ func (s *controlState) finalizeControlClaim(claim *controlClaimFile, ops []pendi
 			// its receipt and keep the claimed file: a later drain retries the
 			// archive and removes it once the refusal lands.
 			archiveFailed = true
+			*archiveErr = err
 			tlog("[control] could not archive the refused overrides from %s (%s); committing the batch and keeping the claimed file until the refusals are archived\n",
 				filepath.Base(claim.Path), err)
 		}
@@ -780,6 +788,14 @@ var controlLiveEffectHook func(op mergedPendingOverride)
 // whole body, so this runs after it returns: a carrier restart drains roles
 // and must not happen under that lock.
 func applyMergedOverrideEffects(state *controlState, ops []mergedPendingOverride) {
+	if applyMergedOverrideEffectsDeferringRestart(state, ops) {
+		if err := restartExtenderCarriers(); err != nil {
+			tlog("⚠️ [control] carrier live apply failed: %s\n", err)
+		}
+	}
+}
+
+func applyMergedOverrideEffectsDeferringRestart(state *controlState, ops []mergedPendingOverride) bool {
 	restartCarrier := false
 	for _, op := range ops {
 		if controlLiveEffectHook != nil {
@@ -802,12 +818,7 @@ func applyMergedOverrideEffects(state *controlState, ops []mergedPendingOverride
 			restartCarrier = true
 		}
 	}
-	if !restartCarrier {
-		return
-	}
-	if err := restartExtenderCarriers(); err != nil {
-		tlog("⚠️ [control] carrier live apply failed: %s\n", err)
-	}
+	return restartCarrier
 }
 
 // restartExtenderCarriers replaces the running extender role after a queued
@@ -816,6 +827,8 @@ func applyMergedOverrideEffects(state *controlState, ops []mergedPendingOverride
 var restartExtenderCarriers = func() error {
 	return globalExtenderManager.RestartCarriers()
 }
+
+var restartExtenderRoleCarriers = func() error { return restartExtenderCarriers() }
 
 // pendingOverridesRejectedFile holds the queued ops the merge refused. It sits
 // beside pending_overrides.json in the state dir, and is a plain JSON array a
@@ -909,6 +922,9 @@ func checkRejectedOverridesArchive(dir string) error {
 func recordRejectedPendingOverrides(queuePath string, rejected []rejectedPendingOverride) error {
 	if len(rejected) == 0 {
 		return nil
+	}
+	if len(rejected) > maxRejectedPendingOverrides {
+		rejected = rejected[len(rejected)-maxRejectedPendingOverrides:]
 	}
 	path := filepath.Join(filepath.Dir(queuePath), pendingOverridesRejectedFile)
 	var existing []rejectedPendingOverride

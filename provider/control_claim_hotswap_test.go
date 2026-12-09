@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -154,6 +155,9 @@ func TestHotSwapInProcessAdoptCarriesClaimReceipts(t *testing.T) {
 // spawn-time (empty) list and the older claimed value replays on the restart
 // after that.
 func TestHotSwapAdoptCarriesSupersessionRecords(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Chmod(0) does not deny reads on Windows")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("needs non-root for EACCES")
 	}
@@ -180,12 +184,20 @@ func TestHotSwapAdoptCarriesSupersessionRecords(t *testing.T) {
 	if err := candidate.persist(); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Chmod(claim, 0o600)
+	if err := os.Chmod(claim, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	restarted, err := loadControlState()
 	if err != nil {
 		t.Fatal(err)
 	}
 	mergePendingOverrides(restarted)
+	if len(reloaded.supersededKeys) != 1 || reloaded.supersededKeys[0].Key != "node_name" {
+		t.Fatalf("reloaded key records = %+v, want node_name supersession", reloaded.supersededKeys)
+	}
+	if _, err := os.Stat(claim); err != nil {
+		t.Fatalf("parent's claim was not left for replay check: %v", err)
+	}
 	if v, _ := restarted.get("node_name"); v != "new" {
 		t.Errorf("after the takeover's persist the older claimed node_name=%q replayed over the parent's acknowledged new", v)
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -66,6 +67,9 @@ func TestKeyRecordSeqReuseDropsNewerQueuedValue(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("needs non-root for EACCES")
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Chmod(0) does not deny reads on Windows")
+	}
 	home, dir := claimTestDir(t)
 	_ = home
 	stubLiveSideEffect(t)
@@ -108,6 +112,9 @@ func TestKeyRecordSeqReuseDropsNewerQueuedValue(t *testing.T) {
 func TestKeyRecordSeqReuseWithKeptLandedFile(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("needs non-root for EACCES")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Chmod(0) does not deny reads on Windows")
 	}
 	home, dir := claimTestDir(t)
 	stubLiveSideEffect(t)

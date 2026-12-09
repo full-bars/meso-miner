@@ -26,11 +26,11 @@ func TestApplyUnsetOverrideQueuesClearWhenStopped(t *testing.T) {
 	dir := t.TempDir()
 	p := Provider{StateDir: dir, StateHome: dir}
 
-	out := captureStdout(t, func() {
-		if err := applyUnsetOverride(p, "tls-hello", "tls_hello", false); err != nil {
-			t.Fatalf("applyUnsetOverride: %v", err)
-		}
-	})
+	var applyErr error
+	out := captureStdout(t, func() { applyErr = applyUnsetOverride(p, "tls-hello", "tls_hello", false) })
+	if applyErr != nil {
+		t.Fatalf("applyUnsetOverride: %v", applyErr)
+	}
 	if !strings.Contains(out, "queued in pending_overrides.json") {
 		t.Fatalf("output %q does not say the clear was queued", out)
 	}
@@ -55,11 +55,11 @@ func TestApplyUnsetOverrideAppliesLive(t *testing.T) {
 	p := Provider{StateDir: dir, StateHome: dir, Running: true, PID: os.Getpid()}
 	srv.values["tls_hello"] = "go"
 
-	out := captureStdout(t, func() {
-		if err := applyUnsetOverride(p, "tls-hello", "tls_hello", false); err != nil {
-			t.Fatalf("applyUnsetOverride: %v", err)
-		}
-	})
+	var applyErr error
+	out := captureStdout(t, func() { applyErr = applyUnsetOverride(p, "tls-hello", "tls_hello", false) })
+	if applyErr != nil {
+		t.Fatalf("applyUnsetOverride: %v", applyErr)
+	}
 	if !strings.Contains(out, "applied live") {
 		t.Fatalf("output %q does not say the clear applied live", out)
 	}
@@ -75,11 +75,11 @@ func TestApplyUnsetOverrideAppliesLive(t *testing.T) {
 func TestApplyUnsetOverrideDryRun(t *testing.T) {
 	dir := t.TempDir()
 	p := Provider{StateDir: dir, StateHome: dir}
-	out := captureStdout(t, func() {
-		if err := applyUnsetOverride(p, "tls-hello", "tls_hello", true); err != nil {
-			t.Fatalf("applyUnsetOverride: %v", err)
-		}
-	})
+	var applyErr error
+	out := captureStdout(t, func() { applyErr = applyUnsetOverride(p, "tls-hello", "tls_hello", true) })
+	if applyErr != nil {
+		t.Fatalf("applyUnsetOverride: %v", applyErr)
+	}
 	if !strings.Contains(out, "[dry-run] would clear tls-hello") {
 		t.Fatalf("output %q lacks the dry-run plan", out)
 	}

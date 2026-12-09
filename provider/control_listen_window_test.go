@@ -14,14 +14,7 @@ import (
 func TestControlSocketStartAppliesQueueQueuedBeforeListen(t *testing.T) {
 	// A unix socket path is capped near 108 bytes, and the default scratch
 	// TMPDIR is deeper than that: use a short base for this one test.
-	short, err := os.MkdirTemp("/tmp", "ctrlq")
-	if err != nil {
-		t.Fatalf("short temp dir: %v", err)
-	}
-	t.Cleanup(func() { os.RemoveAll(short) })
-	t.Setenv("HOME", short)
-	t.Setenv("USERPROFILE", short)
-	home := short
+	home := withTempHome(t)
 	state := newControlState()
 	path := writePendingOverrides(t, home, `[{"op":"set","key":"node_name","value":"nyc-7"}]`)
 
