@@ -843,9 +843,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		drain, err := state.beginQueueDrain(map[string]bool{req.Key: true})
 		if err != nil {
 			tlog("❌ [control] set %s=%s refused: %s\n", req.Key, req.Value, err)
-			if drain != nil {
-				applyMergedOverrideEffects(state, drain.Effects)
-			}
+			drain.refuse(state)
 			return controlResponse{OK: false, Error: err.Error()}
 		}
 		defer drain.finish()
@@ -960,9 +958,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		drain, err := state.beginQueueDrain(map[string]bool{req.Key: true})
 		if err != nil {
 			tlog("❌ [control] clear %s refused: %s\n", req.Key, err)
-			if drain != nil {
-				applyMergedOverrideEffects(state, drain.Effects)
-			}
+			drain.refuse(state)
 			return controlResponse{OK: false, Error: err.Error()}
 		}
 		defer drain.finish()
@@ -1089,9 +1085,7 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 			drain, err := state.beginQueueDrain(map[string]bool{"proxy_audit": true})
 			if err != nil {
 				tlog("❌ [control] audit %s refused: %s\n", req.Action, err)
-				if drain != nil {
-					applyMergedOverrideEffects(state, drain.Effects)
-				}
+				drain.refuse(state)
 				return controlResponse{OK: false, Error: err.Error()}
 			}
 			defer drain.finish()
