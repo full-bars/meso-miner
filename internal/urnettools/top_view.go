@@ -668,7 +668,7 @@ func (m *topModel) proxiesRows() int {
 		if p.IPv6 != nil {
 			extra += 1
 		}
-		if p.Up+p.Degraded+p.Connecting+p.Dead <= topProxiesCompactMax {
+		if p.Up+p.Degraded+p.Connecting+p.Dead+p.Held <= topProxiesCompactMax {
 			if extra > 0 {
 				return topProxiesCompactRows + (extra+1)/2
 			}
@@ -956,7 +956,7 @@ func proxyScanSummary(scan *SnapshotProxyScan, direct *SnapshotDirectCapability)
 func (m *topModel) drawProxiesCompact(b *tui.Buffer) {
 	th := m.theme
 	p := m.snap.Proxies
-	if p.Up+p.Degraded+p.Connecting+p.Dead == 0 {
+	if p.Up+p.Degraded+p.Connecting+p.Dead+p.Held == 0 {
 		// With no proxy cells there is no heatmap, and this line is the only
 		// place the panel can report the scan and the native result.
 		line := "no proxies: direct only"
@@ -983,6 +983,10 @@ func (m *topModel) drawProxiesCompact(b *tui.Buffer) {
 			x = b.Put("   ", x, 0, tui.Style{})
 		}
 		x = b.Put(strconv.Itoa(st.n)+" "+st.label, x, 0, style)
+	}
+	if p.Held > 0 {
+		x = b.Put("   ", x, 0, tui.Style{})
+		b.Put(strconv.Itoa(p.Held)+" held by the platform", x, 0, th.Dim)
 	}
 	// Coverage: add below when there is room.
 	curY := 1
@@ -1048,7 +1052,7 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 		return
 	}
 	p := m.snap.Proxies
-	total := p.Up + p.Degraded + p.Connecting + p.Dead
+	total := p.Up + p.Degraded + p.Connecting + p.Dead + p.Held
 	bars := []struct {
 		label string
 		n     int
@@ -1056,6 +1060,13 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 	}{
 		{"up", p.Up, th.OK}, {"dropped", p.Degraded, th.Warn},
 		{"connecting", p.Connecting, th.Dim}, {"dead", p.Dead, th.Bad},
+	}
+	if p.Held > 0 {
+		bars = append(bars, struct {
+			label string
+			n     int
+			fill  tui.Style
+		}{"held", p.Held, th.Dim})
 	}
 	for i, bar := range bars {
 		frac := 0.0
@@ -1068,7 +1079,7 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 		}, th.ASCII)
 	}
 	// Coverage rows: draw below the bars when there is room.
-	curY := 4
+	curY := len(bars)
 	if b.Height() > curY && m.snap.Proxies.UDP != nil {
 		// the optional UDP percentage line must not take the row the IPv6 line
 		// needs, so the UDP block gets one row less when IPv6 is shown
@@ -1555,7 +1566,7 @@ func (m *topModel) drawCompact(b *tui.Buffer) {
 	if m.snap != nil && in.Height() > 1 {
 		in.Put(" "+tui.Rate(m.rates().billable), x, 0, tui.Style{})
 		p := m.snap.Proxies
-		in.Put(tui.Truncate(fmt.Sprintf("clients %d  up %d/%d", m.snap.Clients, p.Up, p.Up+p.Degraded+p.Connecting+p.Dead), in.Width(), th.ASCII), 0, 1, th.Dim)
+		in.Put(tui.Truncate(fmt.Sprintf("clients %d  up %d/%d", m.snap.Clients, p.Up, p.Up+p.Degraded+p.Connecting+p.Dead+p.Held), in.Width(), th.ASCII), 0, 1, th.Dim)
 		if in.Height() > 2 {
 			history := m.history()
 			if len(m.trafficHistory.billable) > 0 {
