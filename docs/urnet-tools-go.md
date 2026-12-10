@@ -451,8 +451,9 @@ nothing for that one command. The error names the queue file and the state
 directory. A claimed file the provider cannot read, or cannot prove was applied,
 stays in place and is reported once per start. The provider keeps at most 8
 unapplied claimed files. A refused queued value is written to
-`pending_overrides.rejected.json`. If that write fails, the accepted values still
-apply and the claimed file stays until the refusals are archived. The provider
+`pending_overrides.rejected.json`, which keeps the newest 50 entries. If that
+write fails, the accepted values still apply and the claimed file stays until the
+refusals are archived. The provider
 probes the archive once per pass, so a permanent failure prints one line, not one
 per kept file.
 
