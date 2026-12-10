@@ -53,6 +53,14 @@ func TestMergeToListenWindowMeasurement(t *testing.T) {
 	tlsBefore := connect.SetTlsClientHelloChrome(false)
 	connect.SetTlsClientHelloChrome(tlsBefore)
 	t.Cleanup(func() { connect.SetTlsClientHelloChrome(tlsBefore) })
+	// So does the h3 replay.
+	resetH3AutoForTest(t)
+	h3Before, offerBefore, sendBefore := connect.H3Enabled(), connect.H3DatagramsEnabled(), connect.H3DatagramSendEnabled()
+	t.Cleanup(func() {
+		connect.SetH3Enabled(h3Before)
+		connect.SetH3DatagramsEnabled(offerBefore)
+		connect.SetH3DatagramSendEnabled(sendBefore)
+	})
 
 	// The clock starts once the merge has consumed the queue.
 	mergePendingOverridesAtStartup(state)
