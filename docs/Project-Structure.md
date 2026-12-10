@@ -21,16 +21,17 @@ The `top_heatmap_*.go` files render the selectable proxy heatmaps. Aurora and Bl
 
 Everything the provider binary does that is not the shared network stack.
 
-- Entry point and runtime: `main.go`, `startup_banner.go`, `control_socket.go`, `control_state.go`, `pending_overrides.go`, `hotswap*.go`, `thrash_watchdog.go`, `liveness_watchdog.go`, `loop_supervisor.go`.
-- Proxy handling: `proxy_url*.go` (URL sources), `proxy_reload.go` (hot reload), `proxy_state.go`, `proxy_id.go`, `proxy_health_log.go`, `proxy_slow_retry.go`, `proxy_probe.go`, `proxy_benchmark.go`, `proxy_grade_*.go`, `proxy_trim*.go`, `proxy_udp_check.go`, `proxy_udp_egress.go`, `proxy_ipv6_probe.go`, `proxy_ipv6_stage.go`, `proxy_ipv6_udp.go`, `proxy_dualstack.go`, `proxy_udp_sweep.go`, `proxy_udp_persist.go`, `proxy_udp_identity.go`, `socks5_udp.go`, `ssrf_guard.go`.
+- Entry point and runtime: `main.go`, `startup_banner.go`, `control_socket.go`, `control_state.go`, `pending_overrides.go` (the queue of settings made while the provider is stopped), `control_claim_plan.go` (the order in which queued batches apply, each one once), `hotswap*.go`, `thrash_watchdog.go`, `liveness_watchdog.go`, `loop_supervisor.go`.
+- Command line: `cli_front.go` (the short command names, per-command help and short usage errors in front of the grammar in `main.go`), `cli_degraded_duration.go` (the `proxy remove-dead --degraded=<duration>` form).
+- Proxy handling: `proxy_url*.go` (URL sources), `proxy_reload.go` (hot reload), `proxy_state.go`, `proxy_id.go`, `proxy_health_log.go`, `proxy_slow_retry.go`, `proxy_probe.go`, `proxy_benchmark.go`, `proxy_grade_*.go`, `proxy_trim*.go`, `proxy_udp_check.go`, `proxy_udp_egress.go`, `proxy_slot_udp.go` (what each proxy slot does with UDP and when it checks the proxy again), `proxy_ipv6_probe.go`, `proxy_ipv6_stage.go`, `proxy_ipv6_udp.go`, `proxy_dualstack.go`, `proxy_udp_sweep.go`, `proxy_udp_persist.go`, `proxy_udp_identity.go`, `socks5_udp.go`, `ssrf_guard.go`.
 - Login and identity: `auth_rate_limiter.go`, `proxy_admission_gate.go`, `client_jwt_*.go`, `jwt_store_lock*.go`, `network_refresh.go`, `renewal_watcher.go`, `wallet_*.go`.
-- Transport choices: `family_transport.go` (dual-stack for the direct identity), `h3_*.go` (HTTP/3), `direct.go`.
-- Bittensor and claim commands: `sn*.go`, `claim_*.go`, `bt_*.go`, `fleet*.go`, `storage_preparation_unix.go`, `hotkey_wallet.go` (including offline mainnet fleet storage preparation and epoch 8 late-binding reporting).
+- Transport choices: `family_transport.go` (dual-stack for the direct identity), `h3_*.go` (HTTP/3), `alt_url.go` (the `alt.` host for the fallback carriers), `direct.go`.
+- Bittensor and claim commands: `sn*.go`, `head_status*.go` (the read-only `head-status` answer), `sn_wait.go` (the claim date estimate), `claim_*.go`, `bt_*.go`, `fleet*.go`, `storage_preparation_unix.go`, `hotkey_wallet.go` (including offline mainnet fleet storage preparation and epoch 8 late-binding reporting).
 - Logging and diagnostics: `tlog.go`, `shmlog_*.go`, `important_log.go`, `audit_ring.go`, `node_snapshot*.go`, `metrics_*.go` (Prometheus), `metrics_persist.go` (the persisted counters behind them), `lifetime_metrics.go` (the saved lifetime totals), `client_identity_*.go` (the unique client counts, kept in memory), `incident_capture.go`.
 
 ## Operator tool (`cmd/urnet-tools/`, `cmd/urnet-docker/`, `internal/`)
 
-- `internal/urnettools/` holds operator logic: command tree (`cobra.go`), provider discovery (`discover*.go`), update with checksum verification (`update.go`, `release.go`), lifecycle commands, uninstall safety, capability restoration, proxy commands, session save/load, self-heal, logs, `top` (`top_*.go`, `logo.go`, `transport_shares.go`, including pages, Neon theme, logo, clipboard, keyboard mode and lingering banner), Docker support and extender setup. The `extender_*.go` files inspect ports, bind capability and firewalls, print exact setup commands, and apply changes only after confirmation. FreeBSD extender setup prints manual instructions and makes no changes.
+- `internal/urnettools/` holds operator logic: command tree (`cobra.go`), provider discovery (`discover*.go`), update with checksum verification (`update.go`, `release.go`), lifecycle commands, uninstall safety, capability restoration, proxy commands, session save/load, queued settings (`pending_overrides_lock_*.go`, `pending_overrides_rejected.go`, `provider_state_read.go`), Subnet 25 status and the paying coldkey (`sn_status.go`, `sn_payee.go`), self-heal, logs, `top` (`top_*.go`, `logo.go`, `transport_shares.go`, including pages, Neon theme, logo, clipboard, keyboard mode and lingering banner), Docker support and extender setup. The `extender_*.go` files inspect ports, bind capability and firewalls, print exact setup commands, and apply changes only after confirmation. FreeBSD extender setup prints manual instructions and makes no changes.
 - `internal/nicstat/` reads Linux interface receive and transmit counters from `/proc/net/dev`.
 - `internal/tui/` is the terminal drawing kit behind `urnet-tools top`.
 - `internal/brand/` holds the terminal wordmark and icon artwork, with the depth and width rules that pick and render an asset. The logo switches live in `internal/urnettools/logo.go`.
@@ -45,13 +46,14 @@ The Go files in the root directory are the shared engine. By prefix:
 |---|---|
 | `transfer*.go`, `p2p_source_controls.go` | Contracts, encryption (including `transfer_encrypt_cancellation.go` and post-quantum provide capability and client key registration in `transfer_key_registration.go`), P2P source policy controls, routing, queues, retries |
 | `transport*.go`, `http_upgrade*.go`, `message_framer*.go` | Connections to the platform: WebSocket (H1), H1+, QUIC/H3, WebRTC, `Retry-After` and connection-cap backoff (`transport_retry_after.go`), pluggable tunnel |
-| `net*.go`, `egress*.go`, `control_family*.go` | Dialing, DNS-over-HTTPS (including `net_http_doh_bootstrap.go` plain DNS fallback), resilient connections, dual-stack |
-| `ip*.go` | IP packet relay, NAT, fragments, ICMP, UDP |
+| `net*.go`, `egress*.go`, `control_family*.go` | Dialing, DNS-over-HTTPS (including `net_http_doh_bootstrap.go` plain DNS fallback and `net_http_doh_tls_name.go` server names for resolvers addressed by IP), the 429 hold (`net_http_rate_limit.go`), extender path weights (`net_extender_path_weight.go`, `net_extender_path_weight_countries.go`), DoH lookups kept out of the caller's request trace (`net_http_trace.go`), resilient connections, dual-stack |
+| `ip*.go`, `provider_share_limiter.go` | IP packet relay, NAT, fragments, ICMP, UDP, and the optional pacing of provider returns |
 | `ip_security*.go` | Traffic policy, including the CFAA, DMCA and messaging rules, and the provider-local rule (`ip_security_local.go`, `ip_security_dial.go`, `ip_security_nat_dial.go`) |
 | `proxy_*.go` (root) | Proxy scoring and target-family logic shared with the provider |
 | `reconnect_*.go`, `transport_flap_guard.go` | Protection against reconnect storms |
 | `message_pool*.go`, `memory_budget.go`, `sysmem_*.go`, `tuning.go` | Memory use and auto-tuning |
 | `jwt.go`, `api*.go` | Platform API client and tokens |
+| `protocol/` | The wire messages, including the optional post-quantum client identity key (`client_post_quantum_key.go`) |
 | `log*.go`, `metrics_prometheus.go`, `trace.go` | Logging and Prometheus metrics |
 
 Test files sit beside the code they test (`*_test.go`). A check that fails once and passes on a re-run is a flaky test. See [Known Flaky Tests](https://github.com/full-bars/meso-miner/wiki/Known-Flaky-Tests) for the known ones and how to re-run one.

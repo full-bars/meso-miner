@@ -14,7 +14,7 @@ This is a financial incentive. A connection that fails the UDP check does not qu
 
 ### What the provider checks
 
-The provider checks the relay when an identity needs HTTP/3 or client UDP. Background sweeps also check online proxies. The provider remembers results and checks again later. The check reports one of four states:
+Each proxy slot checks its proxy's UDP relay when it starts. Background sweeps also check online proxies across paid and URL proxy sources. The provider remembers results and checks again later. The check reports one of four states:
 
 - `ok` means the relay answers and its exit address matches the TCP exit address.
 - `no-relay` means the proxy refuses UDP ASSOCIATE or the relay does not answer. `top` and `status` show it as `no UDP`.
@@ -22,6 +22,8 @@ The provider checks the relay when an identity needs HTTP/3 or client UDP. Backg
 - `unknown` means the check has no confirmed result. The relay may still be tried.
 
 For `ok` and `unknown`, the provider allows HTTP/3 and client UDP. For `no-relay` and `exit-mismatch`, it refuses both and uses TCP.
+
+Until the first check answers, a slot carries UDP on trust, with at most 4 flows. A failed check, or a UDP connection that fails or drops, makes the slot TCP only at once. The slot then asks again: after 10 seconds, doubling to 30 minutes. A proxy that refuses the UDP command is asked again after 30 minutes, doubling to 3 hours. A slot that carries UDP checks again about every 30 minutes. The provider never sends a proxy's UDP from the host's own address.
 
 The background sweep is on by default. Use `urnet-tools set udp-probe off` to stop new sweeps at the next tick. A running sweep continues. Use `urnet-tools set udp-probe on` to enable them again. Client safety checks still run. A check still running after 20 seconds is treated as unknown and the relay attempt may proceed.
 

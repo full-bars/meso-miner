@@ -241,6 +241,7 @@ Check the self-heal state with `urnet-tools self-heal status`.
 | Proxies are marked `NEVER UP` or `DROPPED` | `urnet-tools proxy health` (read only) | Fix or replace the failing proxies. To drop them, run `urnet-tools proxy remove-dead`. |
 | No traffic flows | `urnet-tools proxy traffic` (read only) | See the [proxy problems table](https://github.com/full-bars/meso-miner/blob/main/docs/guides/advanced.md#-troubleshooting) and the [log reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md) for `[proxy]` lines. |
 | `proxy refresh` exits with 52 | The provider has run for less than 8 hours. | Wait, or run `urnet-tools proxy refresh --force`. |
+| `[proxy][udp] ... tcp only, no udp` | The line names the cause and when the proxy is checked again. | The proxy still serves TCP. If one proxy repeats the line for hours, ask the proxy seller for SOCKS5 UDP ASSOCIATE support, or replace it. |
 
 > [!WARNING]
 > `urnet-tools proxy remove-dead` removes proxies from your proxy source file and reloads the list. It asks before it removes each group. `urnet-tools proxy refresh --force` reloads the proxy list before the warmup is over.
@@ -368,6 +369,9 @@ urnet-tools logs | grep -E '\[control\]|\[identity\]'
 | `⚙️ [control] applied N queued override(s) from <file>: <keys>` | The provider was stopped when you ran the command. The change was queued and applied when it started (the file is the claimed queue file it came from, and it is applied once). |
 | `⚠️ [control] ... persisted but live apply failed ...` | Saved, and it takes effect on the next restart. The live part failed. |
 | `❌ [control] set <key>=<v> rejected: ...` | Not applied. The message says why. |
+| `❌ [control] set <key>=<v> refused: ...` (also `clear` and `audit`) | Not applied, because the provider could not first apply the queued changes. Check the permissions of the state directory, then run the command again. |
+| `[control] rejected queued override (...)` | A command queued while the provider was stopped was not accepted. It is saved in `pending_overrides.rejected.json` with the reason, and `urnet-tools status` shows a warning. Fix the value and set it again. |
+| `[control] ..., leaving <file> in place for inspection` | A queued file could not be proven applied, so later queued changes wait. This can follow a power loss. Read the file, delete it, and set any missing value again. |
 | `🏷️ [identity] dashboard label changed: ... -> ...` | A `rename` or `show-ip` change reached the platform. |
 
 **No `[control]` line at all** means the provider never got the request. Check that it runs and that its control socket is up. The socket is the sign of life. A PID alone is not enough.
@@ -394,7 +398,7 @@ To restore a lower lifetime store from a backup, stop every provider process fir
 
 To clear the totals, press `m` in `urnet-tools top`, select a reset row, press `Enter`, then press uppercase `R`. A reset is recorded in the audit log.
 
-An older build from the main branch kept a record of each client in `~/.urnetwork/client_identities.json`. This build removes that file at startup, or later if an older process writes it again, and logs `[clients] removed client_identities.json`. See [urnet-tools](https://github.com/full-bars/meso-miner/wiki/urnet-tools-Go#lifetime-totals-and-unique-clients) for the dashboard rows.
+An older build from the main branch kept a record of each client in `~/.urnetwork/client_identities.json`. This build removes that file at startup, or later if an older process writes it again, and logs `[clients] removed client_identities.json`. See [urnet-tools](https://github.com/full-bars/meso-miner/wiki/urnet-tools-go#lifetime-totals-and-unique-clients) for the dashboard rows.
 
 ---
 
