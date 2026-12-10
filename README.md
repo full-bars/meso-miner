@@ -386,3 +386,5 @@ dashboard. See [Monitoring](docs/Monitoring.md).
 
 > [!WARNING]
 > This is a private, custom modification for professional provider use. Not affiliated with the official UrNetwork project.
+
+[CI checks](.github/CI.md)

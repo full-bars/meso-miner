@@ -4631,6 +4631,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 **Changes**:
 - `--substrate` and `--rpc` still win when given. Without them the command reads `URNETWORK_SUBSTRATE` and `URNETWORK_RPC` (comma separated), and otherwise the public mainnet endpoints `https://lite.chain.opentensor.ai`, then `https://entrypoint-finney.opentensor.ai`, then `https://archive.chain.opentensor.ai`.
+- If you omit an endpoint flag, `provider head-status` reports `<VAR> holds no usable endpoint` when the corresponding variable contains only spaces. It uses the public list when that variable is unset or empty.
 - The usage line says `--substrate=<url>` and `--rpc=<url>`, because the read takes an https JSON-RPC endpoint as well as a ws one.
 - The register, publish, bind, sign and revoke commands still take their endpoints explicitly.
 
@@ -4663,7 +4664,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Changes**:
 - Short names `start`, `login` and `network`, `provider help <command>`, and short usage errors that never print an option's value.
 - `provider head-status` is read only. A claim that is not open yet says when it can open.
-- `sn-status` shows the coldkey from the wallet consent and an estimated claim date.
+- `sn-status` can show a coldkey from wallet consent and an estimated claim date. `provider sn-status` keeps the coldkey from the last claim when the wallet consent window does not cover the epoch.
 
 **How to Identify in New Upstream**: Search for `cliAliases`, `headStatusCmd`, `claimWaitLines` and `SnPayeeAt`.
 
