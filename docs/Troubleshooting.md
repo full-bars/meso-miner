@@ -27,6 +27,8 @@ Start with the symptom you see. Each entry says how to confirm the problem, how 
 | `urnet-tools update` reports `read /proc/<pid>/exe: permission denied` | [Updater image verification and process dumpability](#updater-image-verification-and-process-dumpability) |
 | `urnet-tools set` succeeds but nothing changes | [Confirming a settings change](#confirming-a-settings-change) |
 | `status` shows a PID but no control socket | [Confirming a settings change](#confirming-a-settings-change) |
+| `status` warns that queued overrides were rejected | [Confirming a settings change](#confirming-a-settings-change) |
+| `[proxy][udp] ... tcp only, no udp` | [Proxies](#proxies) |
 | `urnet-tools providers` lists the same provider twice | [Duplicate providers in the list](#duplicate-providers-in-the-list) |
 | High memory, OOM kills, swap, a pegged CPU | [Memory, CPU and disk](#memory-cpu-and-disk) |
 | A `[proxy][resources]` warning, or `low memory headroom` | [Resource warnings at startup](#resource-warnings-at-startup) |
@@ -464,6 +466,7 @@ These come from `provider claim`, `provider wallet challenge`, `provider wallet 
 | `claim: the platform refused: <message>` | The platform answered with an error, for example `No claimable epoch.`. The command exits 1. |
 | `<source> does not name a client (is it the network token?) ...` | This is the network token. Claim needs a client token. |
 | `<source> has expired; let the provider renew it or pass a fresher --provider-jwt` | Start the provider so it renews the identity, or pass a newer token file. |
+| `claim for epoch N is not open yet.` | The epoch is not final. The lines below it give the finalize block and an estimated date. Run the command again after that date. |
 | `No claimable epoch.` | There is nothing to claim for that epoch with that client. Try another identity that served traffic, or another `--epoch`. |
 | `subnet wallet not set: provider wallet set sends the unsigned network wallet request ...` | The unsigned request is refused by default, because the platform is moving to a signed wallet consent. Sign the consent with `provider wallet sign <coldkey>` on your own computer, then check it with `provider wallet status`. A plain "connect wallet" in the app or on the website is only a login proof and is not paid. The unsigned `--legacy-network-wallet` request is not paid either. `provide --wallet` prints this message and keeps providing. |
 | `wallet challenge: the server returned no message to sign` | The challenge request answered without the text to sign, so nothing was signed. Retry. If it repeats, the fault is on the server side. |

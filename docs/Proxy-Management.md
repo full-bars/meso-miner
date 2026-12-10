@@ -41,7 +41,7 @@ Choose a SOCKS5 proxy that relays UDP and uses the same exit address for UDP and
 
 ### Seeing the result
 
-Search the provider logs for `[proxy][udp]`. Each line names the proxy and gives the relay result. A new line appears when the result changes. A proxy that has not tried HTTP/3 or client UDP yet may have no result.
+Search the provider logs for `[proxy][udp]`. Each line names the proxy and gives the relay result. A new line appears when the result changes. A slot also prints `udp goes through the proxy` or `tcp only, no udp` when what it carries changes.
 
 ### Testing a proxy by hand
 
