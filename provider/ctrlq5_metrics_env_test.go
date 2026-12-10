@@ -21,7 +21,7 @@ func TestQueuedClearThenEnvStartLeavesOneMetricsListener(t *testing.T) {
 	// The bug needs a second free auto port for the second bind to succeed;
 	// stubMetricsAuto leaves one, so add one the same way it is chosen.
 	var secondPort int
-	for secondPort == firstPort {
+	for secondPort == 0 || secondPort == firstPort {
 		_, secondPortStr, err := net.SplitHostPort(freeLoopbackAddr(t))
 		if err != nil {
 			t.Fatalf("second free port: %v", err)

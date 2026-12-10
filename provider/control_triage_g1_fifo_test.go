@@ -105,6 +105,9 @@ func TestTriageG1BeginQueueDrainRefusesFifoBeforeSuperseding(t *testing.T) {
 func TestTriageG1RejectedArchiveFifoDoesNotBlockDrain(t *testing.T) {
 	home := withTempHome(t)
 	dir := filepath.Join(home, ".urnetwork")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	archive := filepath.Join(dir, pendingOverridesRejectedFile)
 	if err := syscall.Mkfifo(archive, 0o600); err != nil {
 		t.Skipf("mkfifo: %v", err)

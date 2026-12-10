@@ -18,11 +18,16 @@ func TestPermanentArchiveFailureLogsOncePerDrain(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, pendingOverridesRejectedFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	const warning = "keeping the claimed override files whose refusals are not archived yet"
 	state := newControlState()
 	const kept = 8
+	warnings := 0
 	for i := 0; i < kept; i++ {
 		writePendingOverrides(t, home, `[{"op":"set","key":"proxy_url_max","value":"notanumber"}]`)
-		mergePendingOverrides(state)
+		warnings += strings.Count(captureTlog(t, func() { mergePendingOverrides(state) }), warning)
+		if warnings != 1 {
+			t.Fatalf("%d archive warnings after drain %d, want the first drain's one and no repeat", warnings, i+1)
+		}
 	}
 	claims, err := listControlClaims(dir)
 	if err != nil {
@@ -45,8 +50,8 @@ func TestPermanentArchiveFailureLogsOncePerDrain(t *testing.T) {
 			archiveLines++
 		}
 	}
-	if archiveLines > 1 {
-		t.Errorf("%d archive log lines over two drains of %d kept files; a permanent archive failure must say it once per process, not once per kept file per drain", archiveLines, kept)
+	if archiveLines != 0 {
+		t.Errorf("%d archive log lines over two more drains of %d kept files; a permanent archive failure must say it once per process, not once per kept file per drain", archiveLines, kept)
 	}
 	if n := strings.Count(out, "not appending"); n != 0 {
 		t.Errorf("%d \"not appending\" lines over two drains of %d kept files; the drain must try the archive once", n, kept)
