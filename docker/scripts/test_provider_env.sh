@@ -99,7 +99,7 @@ expect_flags "auto with both markers adds nothing" "" "$both" ALLOW_CLIENT_REGIS
 
 out="$(flags "$tmp/state" ALLOW_CLIENT_REGISTRATION=maybe 2>&1)"; rc=$?
 t "ALLOW_CLIENT_REGISTRATION=maybe fails" test "$rc" -ne 0
-t "ALLOW_CLIENT_REGISTRATION=maybe names the values" rg -q "ALLOW_CLIENT_REGISTRATION must be true/1/yes/y/on or false/0/no/n/off.*or auto" <<<"$out"
+t "ALLOW_CLIENT_REGISTRATION=maybe names the values" grep -Eq "ALLOW_CLIENT_REGISTRATION must be true/1/yes/y/on or false/0/no/n/off.*or auto" <<<"$out"
 
 # --- HOTKEY_SEED_FILE and AUTO_REGISTER ------------------------------------
 expect_flags "ALL_OPERATORS with hotkey seed, no auto-register" \
@@ -139,27 +139,27 @@ expect_flags "PROVIDER_ARGS splits on whitespace" $'--one\n--two' "$tmp/state" \
 expect_flags "PROVIDER_ARGS does not glob" "--file=/tmp/*.txt" "$tmp/state" PROVIDER_ARGS="--file=/tmp/*.txt"
 out="$(flags "$tmp/state" PROVIDER_ARGS="--operators-url=https://example.test/ops.yml" 2>&1)"; rc=$?
 t "PROVIDER_ARGS operators URL without ALL_OPERATORS fails" test "$rc" -ne 0
-t "PROVIDER_ARGS operators URL refusal names ALL_OPERATORS" rg -q "PROVIDER_ARGS operator-list flags require ALL_OPERATORS=true" <<<"$out"
+t "PROVIDER_ARGS operators URL refusal names ALL_OPERATORS" grep -Eq "PROVIDER_ARGS operator-list flags require ALL_OPERATORS=true" <<<"$out"
 expect_flags "PROVIDER_ARGS operator URL is allowed with ALL_OPERATORS" \
     $'--all-operators\n--operators-url=https://example.test/ops.yml' "$tmp/state" \
     ALL_OPERATORS=true PROVIDER_ARGS="--operators-url=https://example.test/ops.yml"
 out="$(flags "$tmp/state" OPERATORS_URL=https://example.test/ops.yml 2>&1)"; rc=$?
 t "OPERATORS_URL without ALL_OPERATORS fails" test "$rc" -ne 0
-t "OPERATORS_URL refusal names ALL_OPERATORS" rg -q "OPERATORS_URL requires ALL_OPERATORS=true" <<<"$out"
+t "OPERATORS_URL refusal names ALL_OPERATORS" grep -Eq "OPERATORS_URL requires ALL_OPERATORS=true" <<<"$out"
 expect_flags "OPERATORS_URL maps to provide with ALL_OPERATORS" \
     $'--all-operators\n--operators-url=https://example.test/ops.yml' "$tmp/state" \
     ALL_OPERATORS=on OPERATORS_URL=https://example.test/ops.yml
 out="$(flags "$tmp/state" ALL_OPERATORS=1 OPERATORS_URL=https://example.test/ops.yml \
     PROVIDER_ARGS="--operators-url=https://example.test/ops.yml" 2>&1)"; rc=$?
 t "duplicate operators URLs are rejected" test "$rc" -ne 0
-t "duplicate operators URL error names both settings" rg -q "set OPERATORS_URL or PROVIDER_ARGS --operators-url" <<<"$out"
+t "duplicate operators URL error names both settings" grep -Eq "set OPERATORS_URL or PROVIDER_ARGS --operators-url" <<<"$out"
 
 out="$(validate "$tmp/state" OPERATOR=example.invalid 2>&1)"; rc=$?
 t "OPERATOR without ALL_OPERATORS is refused" test "$rc" -ne 0
-t "OPERATOR refusal names the missing provide mode" rg -q "OPERATOR alone cannot provide:.*no single-operator provide mode" <<<"$out"
+t "OPERATOR refusal names the missing provide mode" grep -Eq "OPERATOR alone cannot provide:.*no single-operator provide mode" <<<"$out"
 out="$(validate "$tmp/state" ALL_OPERATORS=true OPERATOR=example.invalid 2>&1)"; rc=$?
 t "unsupported OPERATOR auth is refused even in all-operators mode" test "$rc" -ne 0
-t "OPERATOR auth refusal explains the provider startup limitation" rg -q "OPERATOR-scoped authentication is not supported" <<<"$out"
+t "OPERATOR auth refusal explains the provider startup limitation" grep -Eq "OPERATOR-scoped authentication is not supported" <<<"$out"
 
 # --- Full combination and order --------------------------------------------
 expect_flags "all flags: exact order, PROVIDER_ARGS last" \
@@ -296,9 +296,9 @@ if env -i PATH="$PATH" HOME="$case_dir/home" APP_DIR="$case_dir/app" DISPATCH_LO
     AUTH=authcode URNETWORK_AUTH_CODE=fake-code OPERATOR=example.invalid \
     sh "$REPO/docker/scripts/entrypoint.sh" > "$entry_out" 2>&1; then rc=0; else rc=$?; fi
 t "entrypoint refuses OPERATOR without ALL_OPERATORS" test "$rc" -ne 0
-t "entrypoint names the missing single-operator provide mode" rg -q "OPERATOR alone cannot provide:.*no single-operator provide mode" "$entry_out"
+t "entrypoint names the missing single-operator provide mode" grep -Eq "OPERATOR alone cannot provide:.*no single-operator provide mode" "$entry_out"
 t "entrypoint refuses before dispatching auth" test ! -e "$entry_log"
-t "entrypoint validates operator settings before touching the stored session" rg -Fqx stale-jwt "$case_dir/home/.urnetwork/jwt"
+t "entrypoint validates operator settings before touching the stored session" grep -Fqx stale-jwt "$case_dir/home/.urnetwork/jwt"
 
 case_dir="$tmp/operators-url-entrypoint"
 mkdir -p "$case_dir/home" "$case_dir/app"
@@ -309,7 +309,7 @@ if env -i PATH="$PATH" HOME="$case_dir/home" APP_DIR="$case_dir/app" DISPATCH_LO
     PROVIDER_ARGS=--operators-url=https://example.test/ops.yml \
     sh "$REPO/docker/scripts/entrypoint.sh" > "$entry_out" 2>&1; then rc=0; else rc=$?; fi
 t "entrypoint refuses operators URL before auth without ALL_OPERATORS" test "$rc" -ne 0
-t "entrypoint names the required operator mode" rg -q "PROVIDER_ARGS operator-list flags require ALL_OPERATORS=true" "$entry_out"
+t "entrypoint names the required operator mode" grep -Eq "PROVIDER_ARGS operator-list flags require ALL_OPERATORS=true" "$entry_out"
 t "operators URL refusal happens before startup dispatch" test ! -e "$entry_log"
 
 case_dir="$tmp/operator-direct-start"
@@ -319,8 +319,8 @@ if env -i PATH="$PATH" HOME="$case_dir/home" APP_DIR="$case_dir/app" \
     OPERATOR=example.invalid \
     sh "$REPO/docker/scripts/start_stable.sh" > "$start_out" 2>&1; then rc=0; else rc=$?; fi
 t "direct start refuses OPERATOR without ALL_OPERATORS before credential checks" test "$rc" -ne 0
-t "direct start names the missing single-operator mode" rg -q "OPERATOR alone cannot provide:.*no single-operator provide mode" "$start_out"
-t "direct start fails before the credential check" sh -c '! rg -q "USER_AUTH or PASSWORD not set" "$1"' _ "$start_out"
+t "direct start names the missing single-operator mode" grep -Eq "OPERATOR alone cannot provide:.*no single-operator provide mode" "$start_out"
+t "direct start fails before the credential check" sh -c '! grep -Eq "USER_AUTH or PASSWORD not set" "$1"' _ "$start_out"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
