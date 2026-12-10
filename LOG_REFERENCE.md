@@ -1539,7 +1539,7 @@ The happy path of a hot swap is shown in [HotSwap](docs/HotSwap.md#what-you-will
 | `Candidate process exited unexpectedly during parent drain!` | The candidate process ended while the parent was still draining its streams (the drain lasts up to 30 seconds). Check that the unit is still running the provider. |
 | `Hot-swap already in progress` / `Process is already draining` | A second trigger arrived during a swap. It is ignored. |
 | `proxy reload still in flight after 5s` | The old process was in the middle of a proxy reload when it handed over. It waited 5 seconds and went on. No action is needed. |
-| `provider workers did not stop within 5s` | The old process saved the lifetime totals while some work was still running, so the last bytes may not be counted. No action is needed. |
+| `[hotswap] provider workers did not stop within 5s` | The old process saved the lifetime totals while some work was still running, so the last bytes may not be counted. No action is needed. |
 | `Docker container detected ... in-place execve` | In a container the process is replaced in place (`syscall.Exec`), so the container stays up. |
 | `Windows detected ... baton handoff` | The Windows variant of the same handoff. |
 | `Canary did not exit within 5s; terminating canary` | The pre-flight canary stuck around and was killed. Informational unless pre-flight also failed. |
