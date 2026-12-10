@@ -23,6 +23,8 @@ curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/mai
 # installs /usr/local/bin/urnet-docker (or ~/.local/bin when not root)
 ```
 
+The installer also creates `urtop` and `urlogs` symlinks beside `urnet-docker` that dispatch to `urnet-docker top` and `urnet-docker logs`. If `urtop` or `urlogs` already exists and points elsewhere (for example to a systemd `urnet-tools` installation), the installer keeps the existing link and prints a short note. Running the installer with `--uninstall` removes `urnet-docker` and only the `urtop` and `urlogs` links that point to `urnet-docker`.
+
 The tool is self-updating afterwards:
 
 ```sh
