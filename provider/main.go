@@ -3568,6 +3568,9 @@ func provide(opts docopt.Opts) {
 	go connect.HandleError(func() { runProfitHeartbeat(ctx) })
 	go connect.HandleError(func() { runBillableRateWriter(ctx) })
 	go connect.HandleError(func() { runNodeSnapshotSampler(ctx) })
+	if os.Getenv("NOTIFY_SOCKET") != "" {
+		go runSystemdProxyStatus(ctx)
+	}
 
 	// The baseline recorder. Started here, beside the other long-lived
 	// samplers and tied to the SAME ctx, so it stops when the provider stops:
@@ -4346,12 +4349,6 @@ func provide(opts docopt.Opts) {
 			stopFamilyStatus := startFamilyStatusReporter(proxyCtx, familyGroup)
 			defer stopFamilyStatus()
 		}
-
-		// This proxy now has a live transport; bracket it so systemd STATUS=
-		// reflects the real count. Paired with the defer so every early return
-		// below decrements too.
-		proxyBecameLive()
-		defer proxyWentDown()
 
 		// If candidate child, announce ACK to parent once the first live transport is active
 		var unregSocketCloser func()
