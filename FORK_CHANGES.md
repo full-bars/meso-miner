@@ -7,8 +7,38 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Latest published release**: v2026.12.2-1114265350-meso (see [release notes](releases/v2026.12.2-1114265350-meso.md))
 
 
+
+## Proxy slot UDP check runs from slot start, with an optimistic window
+
+**Purpose**: A proxy slot's UDP verdict used to be produced by the flow that needed it, inside the NAT's UDP buffer mutex, and a relay that died after the verdict kept failing every flow for up to 30 minutes. The slot now checks from slot start, carries flows optimistically until the first answer, and opens the circuit the moment a check or an association fails.
+
+**Files changed**: `provider/proxy_slot_udp.go` (new), `provider/socks5_udp.go`, `provider/proxy_udp_egress.go`, `provider/h3_direct.go`, `provider/alt_url.go`, `provider/main.go`.
+
+**Tests changed**: `provider/proxy_slot_udp_test.go` (new), `provider/proxy_udp_egress_test.go`, `provider/udp_invariants_test.go`, `provider/udp_invariants_timeout_test.go`, `provider/h3_direct_test.go`, `provider/h3_mode_test.go`, `provider/h3_proxy_set_test.go`, `provider/alt_url_test.go`.
+
+**Behavior** (owner decisions, 2026-12-09):
+- **Quick first probe, jittered.** The first check starts at slot start, spread by up to five seconds, so a fleet of hundreds does not probe at one instant. The checks stay bounded by the store's own concurrency limit.
+- **Optimistic window.** Until the first answer the slot carries flows, each association bounded at three seconds, up to four unproven flows per proxy. Past the cap a flow is refused at once. Each unproven flow holds a TCP connection on the proxy, which is what the cap bounds.
+- **Circuit open and close.** A failed check, or an association that fails to set up or drops, makes the slot TCP only at once and closes every association of the slot. Nothing falls back to a socket on this host.
+- **No permanent refusal.** Transient failures wait 10 seconds doubling to 30 minutes; a refusal that names the command or its address type (SOCKS5 reply 0x07 or 0x08) waits 30 minutes doubling to three hours. Both carry jitter. A restart, or a proxy settings change that relaunches the slot, starts the schedule again.
+- **Seams.** The slot manager is both the H3PacketConnFactory the identity's QUIC uses and the datagram dial the exit nat's udp flows take. The direct slot gets neither.
+
 ---
 
+## Chain runtime 499
+
+**Purpose**: Keep mainnet fleet commands working after Subtensor enacted runtime 499 on Finney on 2026-12-08.
+
+**Files changed**: `provider/fleet_runtime_499_test.go` (new). No production code change: the fleet mainnet path selects the chain's runtime and transaction version from the reviewed authority document, never from a compiled spec-version table.
+
+**Behavior**:
+- The operator fetches `mainnet/fleet-runtime-authority/runtime-499.json` from the sn repository (SHA-256 `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7`) and passes it with `--mainnet-runtime-authority` and `--mainnet-runtime-authority-sha256`.
+- A 499 document admits a chain at `node-subtensor/499/2/1`; the 498 document refuses it and names both runtimes. The test `provider/fleet_runtime_499_test.go` pins both outcomes against the local synthetic chain fixture.
+- Signing takes the transaction version from the bound artifact, so fleet writes sign at transaction version 2 as the runtime requires.
+
+**How to Identify in New Upstream**: Search for `fleetMainnetRuntimeAuthority` and `authenticateFor`.
+
+---
 
 ## Provider share limiter
 
@@ -4588,5 +4618,22 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 - `verifyPeerCertificateAgainstContract` refuses an empty chain, or a chain whose first certificate is nil, before it reads the chain.
 
 **How to Identify in New Upstream**: Search for `e.identityFailed` in `optimisticallyDeliverHandshakeForEpoch` and `peer[0] == nil` in `verifyPeerCertificateAgainstContract`.
+
+**Status**: ✅ Shipped, pending next tagged release.
+
+## head-status default endpoints
+
+**Purpose**: Let `provider head-status` answer with no endpoint flags, so a first check works on a fresh host and behind a filtered network.
+
+**Files Modified**: `provider/head_status.go`, `provider/head_status_test.go`, `provider/main.go`, `CHANGELOG.md`, `docs/Bittensor-Fleet.md`, `docs/Bittensor-Head-Tier.md` and `FORK_CHANGES.md`.
+
+**Files Added**: `provider/head_status_defaults.go`.
+
+**Changes**:
+- `--substrate` and `--rpc` still win when given. Without them the command reads `URNETWORK_SUBSTRATE` and `URNETWORK_RPC` (comma separated), and otherwise the public mainnet endpoints `https://lite.chain.opentensor.ai`, then `https://entrypoint-finney.opentensor.ai`, then `https://archive.chain.opentensor.ai`.
+- The usage line says `--substrate=<url>` and `--rpc=<url>`, because the read takes an https JSON-RPC endpoint as well as a ws one.
+- The register, publish, bind, sign and revoke commands still take their endpoints explicitly.
+
+**How to Identify in New Upstream**: Search for `HeadStatusDefaultEndpoints` and `headStatusEndpoints`.
 
 **Status**: ✅ Shipped, pending next tagged release.

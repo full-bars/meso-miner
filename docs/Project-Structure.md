@@ -54,7 +54,7 @@ The Go files in the root directory are the shared engine. By prefix:
 | `jwt.go`, `api*.go` | Platform API client and tokens |
 | `log*.go`, `metrics_prometheus.go`, `trace.go` | Logging and Prometheus metrics |
 
-Test files sit beside the code they test (`*_test.go`).
+Test files sit beside the code they test (`*_test.go`). A check that fails once and passes on a re-run is a flaky test. See [Known Flaky Tests](https://github.com/full-bars/meso-miner/wiki/Known-Flaky-Tests) for the known ones and how to re-run one.
 
 ## Supporting code
 
