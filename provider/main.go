@@ -362,8 +362,27 @@ var effectiveRAMLimit = func() (int64, bool) {
 	return connect.EffectiveRAMLimitKnown()
 }
 
+// canonicalProfileName maps the short aliases the control socket accepts onto
+// the tier names. The socket stores the long form, but an environment variable
+// or a value queued while the provider was stopped arrives as written.
+func canonicalProfileName(value string) string {
+	switch name := strings.ToLower(strings.TrimSpace(value)); name {
+	case "v4":
+		return "turbo-v4"
+	case "v8":
+		return "turbo-v8"
+	default:
+		return name
+	}
+}
+
+// effectiveProfile is URNETWORK_PROFILE, canonicalized.
+func effectiveProfile() string {
+	return canonicalProfileName(os.Getenv("URNETWORK_PROFILE"))
+}
+
 func applyTurboSettings(clientSettings *connect.ClientSettings, localUserNatSettings *connect.LocalUserNatSettings) {
-	profile := os.Getenv("URNETWORK_PROFILE")
+	profile := effectiveProfile()
 	var windowSize uint32
 	var queueBytes connect.ByteCount
 	switch profile {
@@ -424,6 +443,7 @@ func init() {
 // version of this code only checked the env var and silently clobbered a
 // persisted gomemlimit back to the turbo default on the next proxy add.
 func applyTurboMemoryLimit(profile string, maxMemory connect.ByteCount) {
+	profile = canonicalProfileName(profile)
 	if profile != "turbo-v4" && profile != "turbo-v8" {
 		return
 	}
@@ -3389,7 +3409,8 @@ func provide(opts docopt.Opts) {
 	// (e.g. `urnet-tools set` on a freshly-installed box) before opening the
 	// socket for new commands. This must run in the normal startup path —
 	// not just the HotSwap candidate path (see merge in hotswap branch).
-	mergePendingOverrides(globalControlState)
+	queueMergedAt := time.Now()
+	mergePendingOverridesAtStartup(globalControlState)
 	applyPersistedRuntimeTuning(globalControlState)
 	initPersistentErrors()
 	// Restore the cumulative /metrics counters (traffic, transports,
@@ -3411,7 +3432,13 @@ func provide(opts docopt.Opts) {
 	var cleanupControlSocket func()
 	if !isHotSwapCandidate {
 		var err error
-		cleanupControlSocket, err = startControlSocket(ctx, globalControlState)
+		// A command can arrive after the merge above consumed the queue but
+		// before this listener bound: urnet-tools then finds no socket and
+		// queues the op. The helper reads the queue again now that the socket
+		// answers, with socket mutations held back until that read and its
+		// live effects are done, so an older queued op cannot overwrite a
+		// change acknowledged in between.
+		cleanupControlSocket, err = startControlSocketAndMergeQueue(ctx, globalControlState, queueMergedAt)
 		if err != nil {
 			tlog("[control] failed to start control socket, urnet-tools will fall back to file-based overrides: %s\n", err)
 		} else {
@@ -4364,9 +4391,9 @@ func provide(opts docopt.Opts) {
 					// swapping the pointer out from under them is an
 					// unsynchronized race distinct from anything s.mu
 					// protects.
-					globalControlState.replaceAllWithMeta(reloaded.values, reloaded.meta)
+					globalControlState.replaceAllWithMetaAndClaims(reloaded.values, reloaded.meta, reloaded.appliedClaims, reloaded.superseded, reloaded.supersededKeys)
 				}
-				mergePendingOverrides(globalControlState)
+				mergePendingOverridesAtStartup(globalControlState)
 				applyPersistedRuntimeTuning(globalControlState)
 
 				// The parent flushed its final audit entries before the
@@ -4388,8 +4415,11 @@ func provide(opts docopt.Opts) {
 				// the store's writer.
 				startMetricsCountersAfterTakeover(ctx)
 
-				// Bind control socket now that the parent yielded its listener
-				if cleanup, err := startControlSocket(ctx, globalControlState); err != nil {
+				// Bind control socket now that the parent yielded its listener.
+				// The helper merges the queue again after the bind with socket
+				// mutations held back, so a command queued while the parent
+				// still held the socket cannot be overwritten by an older op.
+				if cleanup, err := startControlSocketAndMergeQueue(ctx, globalControlState, time.Time{}); err != nil {
 					tlog("[control] candidate failed to start control socket on takeover: %s\n", err)
 					// Do not carry the parent's socket closer into the hotswap
 					// commit point: this process never bound that socket.
@@ -4526,7 +4556,7 @@ func provide(opts docopt.Opts) {
 		<-ctx.Done()
 	}()
 
-	if profile := os.Getenv("URNETWORK_PROFILE"); profile == "turbo-v4" || profile == "turbo-v8" {
+	if profile := effectiveProfile(); profile == "turbo-v4" || profile == "turbo-v8" {
 		var windowMiB, queueMiB uint32
 		switch profile {
 		case "turbo-v4":

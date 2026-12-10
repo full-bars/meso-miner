@@ -159,7 +159,8 @@ cat ~/.urnetwork/events.log
 | :--- | :--- |
 | `~/.urnetwork/provider.sock` | Unix domain socket, owner-only `0600`. The live control plane `urnet-tools` talks to. |
 | `~/.urnetwork/provider_state.json` | Persisted runtime state. The provider is its single writer (atomic temp file + rename). |
-| `~/.urnetwork/pending_overrides.json` | Queue for changes made while the provider is stopped. Flock-guarded, merged atomically on the next start, then removed. |
+| `~/.urnetwork/pending_overrides.json` | Queue for changes made while the provider is stopped. Flock-guarded (the provider takes the same lock when it consumes the queue, so a change written during the merge cannot be lost). The provider renames it to `pending_overrides.claimed.<seq>.<id>`, applies that batch once, saves the values with a receipt and deletes the claimed file. The new claim takes a sequence past the saved high-water mark, the receipts, the claimed names and every superseded record. A receipted file is never applied again. A queued `set` value over 4 KiB is refused like the socket refuses it, and the refusal is archived. At most 8 unapplied claimed files are kept. The guarantee covers a process crash and does not cover a power loss. After a power loss that undoes the removal of a claimed file, the file can come back without its receipt. The provider replays nothing from it and stops applying queued changes at that file, and the log names it. Remove that file to continue. A claimed file that is still there after a start is one the provider could not apply, could not archive the refusals for, or could not remove after it saved the values and the receipt. The last case is harmless: the receipt stops a replay and the next merge removes the file. |
+| `~/.urnetwork/pending_overrides.rejected.json` | Queued changes the provider refused when it read the queue: a plain JSON list of `op`, `key`, `value`, `reason` and `at`, newest 50 kept. If this file cannot be written, the provider keeps the claimed queue file and retries later, and `status` cannot report that refusal until then. The reason is the provider's own message, cut at 200 bytes on a character boundary so the file stays readable. It is never deleted automatically. Fix the value, run the command again, then remove the file. `urnet-tools status` shows a warning row while it holds entries. |
 
 ```bash
 urnet-tools set                     # list current overrides
@@ -190,14 +191,14 @@ urnet-tools set node-name off    # clear it
 > The smart dialer is off by default in this release. The plan is to turn it on by default in a later release once it has had more testing, so enabling it on a few nodes now is what gets it there.
 
 Read every capacity decision with `urnet-tools autopilot log [limit]`. The log lines these settings produce are described in the [Log Message Reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md) and the [smart dialer section](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md#-smart-dialer-and-give-up-lines).
-> The Chrome TLS ClientHello is the default: a box that never sets `tls_hello` presents it. A box goes back to Go's hello without a restart: `urnet-tools set tls-hello go` persists a value that beats `URNETWORK_TLS_HELLO=chrome`, and a socket `clear` drops the key so the box follows its unit's variable again (the CLI's `go` and `off` are real values for this key, as `off` is for `h3`, `baseline` and `oom_cap`).
+> The Chrome TLS ClientHello is the default: a box that never sets `tls_hello` presents it. A box goes back to Go's hello without a restart: `urnet-tools set tls-hello go` persists a value that beats `URNETWORK_TLS_HELLO=chrome`. Because `go` and `off` are real values for this key, as `off` is for `h3`, `baseline` and `oom_cap`, `off` cannot mean "not set". Use `urnet-tools unset tls-hello` for that: it drops the key so the box follows its unit's variable and the code default again, live when the provider runs and queued when it does not.
 
 **Confirming a change landed.** The provider logs every accepted and rejected
 change, which is the authoritative signal rather than the CLI's exit code:
 
 ```text
 ⚙️ [control] set node-name=atl-1 (was unset)
-⚙️ [control] applied 2 queued override(s) from pending_overrides.json: profile=v8, cleared gogc
+⚙️ [control] applied 2 queued override(s) from pending_overrides.claimed.00000000000000000001.4f1c0a9e7d2b4c6f8a0e2d4b6c8a0e2d: profile=v8, cleared gogc
 ❌ [control] set gogc=abc rejected: ...
 ```
 

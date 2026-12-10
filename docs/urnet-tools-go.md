@@ -114,7 +114,9 @@ On a host where OpenRC is the running init system, the lifecycle commands (`star
 | `config [--json]` | Show every provider setting with the source it came from (`socket`, `env`, `pending`, `legacy`, `default`). The provider is the single source of truth; this is what it actually believes. |
 | `set <key> <value>` | Set a runtime setting over the control socket. Prints `⚠ <key> requires a restart to take effect` when the provider reports the key has no live effect. Queued to `pending_overrides.json` when the provider is down. |
 | `set <key>` | Show one setting's current value. Reads are not logged at the provider, because `status` polls them on every invocation. |
-| `set <key> off` | Clear a runtime setting and restore its default. Same queueing behavior. For `tls-hello`, `p2p-source-binding`, `p2p-forged-source-drop`, `h3`, `baseline`, `oom-cap`, `proxy-ipv6-probe`, `proxy-udp-ipv6` and `proxy-dualstack`, `off` is a stored value and does not clear the override. See each key's description. |
+| `set <key> off` | Clear or disable the setting, depending on the key. Same queueing behavior. For `tls-hello`, `p2p-source-binding`, `p2p-forged-source-drop`, `h3`, `baseline`, `oom-cap`, `proxy-ipv6-probe`, `proxy-udp-ipv6` and `proxy-dualstack`, `off` is a stored value and does not clear the override. For other keys, such as `gogc` and `gomemlimit`, `off` returns the provider to its default instead of disabling anything. See each key's description. |
+| `unset <key>` | Clear a runtime setting so the provider follows its unit and code default again, including the keys where `off` is a value. Applies live over the control socket (the restart-only keys `profile`, `ramlogs` and `smart-dialer` take effect after a restart), or queues a clear for the next start when the provider is stopped. Confirm-gated. |
+| `get <key>` | Show one setting with where the answer came from: the live socket, `(queued)` in `pending_overrides.json`, `(stored)` in `provider_state.json`, or the startup default. |
 | `history [limit]` | Show the provider's command audit trail from its 1000-entry circular ring. Defaults to the last 50, maximum 100. |
 | `dashboard` | Rich terminal status panel: state indicators, active settings, proxy sources, and restart warnings. Aliases `dash`, `panel`. |
 | `baseline show [-n N] [--json]` | Show the newest rows of this box's own behaviour record: UTC time, kind, version, proxies up against desired, RSS, host memory available, swap, and the file's first and last timestamps and size. Default 20 rows, at most 200. Reads `~/.urnetwork/baseline.jsonl` directly, so it works on a box whose provider is stopped. |
@@ -420,8 +422,46 @@ urnet-tools set node-name off
 
 **When the provider is stopped**, the change is written to
 `~/.urnetwork/pending_overrides.json` instead (flock-guarded, so the CLI and the
-installer's shell helpers cannot lose each other's writes) and merged atomically
-on the next start.
+installer's shell helpers cannot lose each other's writes). The provider applies
+a queued change once. At start it renames the file to
+`pending_overrides.claimed.<seq>.<id>`, applies that batch, saves the values with
+a receipt for the batch, then deletes the claimed file. The new claim takes a
+sequence past every receipt, every claimed name and every superseded key record,
+so a record left by an old claim cannot discard a newer queued value. A claimed
+file with a receipt is never applied again, so a crash, a restart or a hot swap
+cannot replay a value.
+
+The queue and the live socket are ordered by the same lock. A socket `set`,
+`clear` or `proxy audit on|off` first applies the older queued changes, then the
+one you just sent, so the newer value is the one the next start keeps. An older queued
+value for the same key is applied first and then replaced by your value. Only a same-key
+value the drain could not commit is dropped when the socket command lands. If the
+provider is killed while a socket command is being saved, after the queued value
+for its key was dropped and before the new value was saved, both values are lost
+and the command is not acknowledged. Queue the value again.
+The provider checks a queued value the way the socket checks it, so a `set` value
+over 4 KiB is refused and archived with its reason.
+
+The provider never stops because of the queue, and `get`, `status` and the other
+read commands always answer. A socket write is refused only when the provider
+cannot take the queue lock, cannot list the directory that holds the claimed
+override files, or cannot rewrite `pending_overrides.json`. In the listing case
+it cannot prove that no older unapplied claim survives the write, so it saves
+nothing for that one command. The error names the queue file and the state
+directory. A claimed file the provider cannot read, or cannot prove was applied,
+stays in place and is reported once per start. The provider keeps at most 8
+unapplied claimed files. A refused queued value is written to
+`pending_overrides.rejected.json`, which keeps the newest 50 entries. If that
+write fails, the accepted values still apply and the claimed file stays until the
+refusals are archived. The provider
+probes the archive once per pass, so a permanent failure prints one line, not one
+per kept file.
+
+The guarantee holds across a process crash at any point. It does not cover power
+loss, which was not tested. After a power loss that undoes the removal of a
+claimed file, the file can come back without its receipt. The provider replays
+nothing from it and stops applying queued changes at that file, and the log names
+it. Remove that file to continue.
 
 **Confirming the change registered.** The CLI's exit code only tells you the
 request was accepted. The provider logs the change itself, which is the
@@ -430,7 +470,7 @@ authoritative confirmation:
 ```text
 ⚙️ [control] set node-name=atl-1 (was unset)
 ⚙️ [control] cleared node-name (was atl-1)
-⚙️ [control] applied 2 queued override(s) from pending_overrides.json: profile=v8, cleared gogc
+⚙️ [control] applied 2 queued override(s) from pending_overrides.claimed.00000000000000000001.4f1c0a9e7d2b4c6f8a0e2d4b6c8a0e2d: profile=v8, cleared gogc
 ```
 
 Rejected changes log too, so a setting that did not take explains itself:

@@ -705,8 +705,7 @@ func queryControlOverride(p Provider, canonicalKey string) (value string, source
 	}
 
 	// Check pending_overrides.json
-	pendingPath := filepath.Join(p.StateDir, "pending_overrides.json")
-	if data, err := os.ReadFile(pendingPath); err == nil {
+	if data, err := readPinnedStateFile(p, "pending_overrides.json", maxStateFileBytes); err == nil {
 		var ops []pendingOp
 		if json.Unmarshal(data, &ops) == nil {
 			for i := len(ops) - 1; i >= 0; i-- {
@@ -718,6 +717,19 @@ func queryControlOverride(p Provider, canonicalKey string) (value string, source
 				}
 			}
 		}
+	}
+
+	// Then the provider's own persisted record. A value set live is written to
+	// provider_state.json BEFORE the socket replies, so it is what the next
+	// start will use even while no provider runs to answer for it. Read only,
+	// and no lock: the provider is the file's only writer and replaces it with
+	// a rename, so a reader sees the old or the new file, never a torn one.
+	v, ok, serr := readStoredControlValue(p, canonicalKey)
+	if serr != nil {
+		return "", "", false, serr
+	}
+	if ok {
+		return v, "stored", true, nil
 	}
 
 	// Check legacy files
