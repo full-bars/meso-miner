@@ -321,7 +321,7 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_proxy_clients` | gauge | `proxy` | Active clients per proxy |
 | `urnet_proxy_session_age_seconds` | gauge | `proxy` | Length of the current client presence window per proxy |
 | `urnet_proxies_known` | gauge | | Proxies in the provider's proxy state |
-| `urnet_proxy_grades` | gauge | `tier` | Proxies by grade |
+| `urnet_proxy_grades` | gauge | `tier` | Proxies by grade: A, B, C, D, F, pending or ungraded. Pending takes precedence over a previous grade. |
 | `urnet_proxy_health` | gauge | `status` | Proxies by recorded health |
 | `urnet_proxy_graded_recent` | gauge | | Proxies graded in the last hour |
 | `urnet_proxy_graded_stale` | gauge | | Proxies with an older grade |
@@ -332,7 +332,7 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_proxy_ipv6_udp_proxies` | gauge | `state` | Online IPv6 proxies by cached UDP relay result: `yes`, `no`, `unknown` |
 | `urnet_proxy_ipv6_probes_total` | counter | | Number of proxy IPv6 capability probes run |
 | `urnet_proxy_udp_proxies` | gauge | `state` | Online proxies by cached UDP check result: `ok`, `no_relay`, `mismatch`, `unknown`, `unchecked` |
-| `urnet_url_proxy_grades` | gauge | `tier` | URL-sourced proxies by grade |
+| `urnet_url_proxy_grades` | gauge | `tier` | URL-sourced proxies by grade: A, B, C, D or F. The URL cache does not store pending status. |
 | `urnet_url_proxy_ungraded` | gauge | | URL-sourced proxies not yet graded |
 | `urnet_contracts_total` | counter | `result` | Contract outcomes since start, persisted across restarts |
 | `urnet_errors_total` | counter | `category` | Errors since start, persisted across restarts |
