@@ -780,56 +780,57 @@ else
   bad "S: GOGC=150 still present after override.conf removed (restore did not take)"
 fi
 
-# ---------- T. Bare update (fetchLatestRelease leg) ----------
-section "T. Bare update (fetchLatestRelease leg)"
-# --tag always short-circuits fetchLatestRelease. The only way to exercise
-# /releases/latest resolution is a BARE update. Section M already does one
-# bare `update -f`, but that runs FROM whatever EXPECTED_VERSION is (which
-# may itself be a pre-release, and pre-releases are excluded from
-# /releases/latest by design -- bare-updating FROM one would DOWNGRADE).
-# This section instead starts from a hardcoded, KNOWN-OLDER real stable so
-# the direction is unambiguously older-stable -> newer-stable regardless of
-# what tag this run is testing. OLD_STABLE_VERSION should be bumped
-# periodically as published stables age; it only needs to predate whatever
-# tag this workflow will ever test.
-OLD_STABLE_VERSION="v2026.9.9-1788916951-meso"
-run_check "T: install known-older stable $OLD_STABLE_VERSION" timeout 300 urnet-tools update --tag "$OLD_STABLE_VERSION" -f 2>&1
-BIN_VER_OLD=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
-echo "  binary after install of known-older stable: $BIN_VER_OLD" | tee -a "$REPORT"
-[ "$BIN_VER_OLD" = "$OLD_STABLE_VERSION" ] && ok "T: installed $OLD_STABLE_VERSION as the older-stable baseline" || bad "T: expected $OLD_STABLE_VERSION, got $BIN_VER_OLD"
-
-# GUARD: this bare update must never run FROM a pre-release, since
-# /releases/latest excludes pre-releases and would DOWNGRADE. It runs from
-# OLD_STABLE_VERSION (a real published stable), never from
-# EXPECTED_VERSION -- assert that construction rather than trust it
-# silently.
-if echo "$OLD_STABLE_VERSION" | grep -qE -- "-rc|-alpha|-beta"; then
-  bad "T: OLD_STABLE_VERSION ($OLD_STABLE_VERSION) is a pre-release -- the bare-update downgrade guard would be violated"
+# ---------- T. Bare update ----------
+section "T. Bare update"
+# This release contains the repository-specific updater. Keep it older than
+# the release under test and verify it exists before changing the provider.
+OLD_STABLE_VERSION="v2026.10.19-1075696970-meso"
+T_RELEASE_API="https://api.github.com/repos/full-bars/meso-miner/releases/tags/$OLD_STABLE_VERSION"
+T_PROVIDER_BIN="${T_PROVIDER_BIN:-/home/urnet/.local/share/urnetwork-provider/bin/urnetwork}"
+t_version() {
+  "$T_PROVIDER_BIN" --version 2>&1 | grep -m1 -oE 'v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso' || true
+}
+if ! curl -fsS "$T_RELEASE_API" >/dev/null 2>&1; then
+  echo "KNOWN-GAP: T: baseline release $OLD_STABLE_VERSION is unavailable or cannot be checked" | tee -a "$REPORT"
 else
-  ok "T: bare update runs from a real stable, not a pre-release (downgrade guard satisfied by construction)"
+  T_STOP=0
+  if ! run_check "T: install older stable $OLD_STABLE_VERSION" timeout 300 urnet-tools update --tag "$OLD_STABLE_VERSION" -f; then
+    T_STOP=1
+  fi
+  BIN_VER_OLD=$(t_version)
+  if [ "$BIN_VER_OLD" != "$OLD_STABLE_VERSION" ]; then
+    t1bad "T: baseline version is $BIN_VER_OLD, expected $OLD_STABLE_VERSION"
+    T_STOP=1
+  fi
+  if [ "$T_STOP" -eq 0 ]; then
+    run_check "T: bare update" timeout 300 urnet-tools update -f || T_STOP=1
+    BIN_VER_LATEST=$(t_version)
+    if [ -z "$BIN_VER_LATEST" ]; then
+      t1bad "T: bare update landed on an unknown or foreign binary"
+      T_STOP=1
+    elif [ "$BIN_VER_LATEST" = "$OLD_STABLE_VERSION" ]; then
+      bad "T: bare update did not advance from $OLD_STABLE_VERSION"
+    else
+      ok "T: bare update advanced to $BIN_VER_LATEST"
+    fi
+  fi
+  # A failed command is a hard stop even if the installed version matches.
+  T_REPIN_OK=1
+  run_check "T: re-pin to $EXPECTED_VERSION" timeout 300 urnet-tools update --tag "$EXPECTED_VERSION" -f || T_REPIN_OK=0
+  BIN_VER_REPINNED=$(t_version)
+  if [ "$T_REPIN_OK" -ne 1 ] || [ "$BIN_VER_REPINNED" != "$EXPECTED_BASE" ]; then
+    t1bad "T: re-pin failed or installed $BIN_VER_REPINNED instead of $EXPECTED_BASE. Stopping later sections."
+    exit 1
+  fi
+  if [ "$T_STOP" -ne 0 ]; then
+    t1bad "T: update failed or installed an unexpected binary. Stopping later sections."
+    exit 1
+  fi
+  ok "T: restored $EXPECTED_BASE"
+  MARK=$(restart_provider)
+  CID=$(wait_client_id "$MARK" 120)
+  [ -n "$CID" ] && ok "T: provider healthy after re-pin" || bad "T: no client_id after re-pin restart"
 fi
-
-run_check "T: bare update (fetchLatestRelease leg)" timeout 300 urnet-tools update -f 2>&1
-BIN_VER_LATEST=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
-echo "  binary after bare update: $BIN_VER_LATEST" | tee -a "$REPORT"
-if [ -n "$BIN_VER_LATEST" ] && [ "$BIN_VER_LATEST" != "$OLD_STABLE_VERSION" ]; then
-  ok "T: bare update resolved /releases/latest and moved forward ($OLD_STABLE_VERSION -> $BIN_VER_LATEST)"
-else
-  bad "T: bare update did not advance the version (still $BIN_VER_LATEST)"
-fi
-
-# Re-pin to the release under test. Every later section assumes
-# EXPECTED_VERSION is what is actually installed.
-run_check "T: re-pin to $EXPECTED_VERSION after fetchLatestRelease exercise" timeout 300 urnet-tools update --tag "$EXPECTED_VERSION" -f 2>&1
-BIN_VER_REPINNED=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
-if [ -n "$BIN_VER_REPINNED" ] && echo "$BIN_VER_REPINNED" | grep -qF "$EXPECTED_BASE"; then
-  ok "T: re-pinned to $EXPECTED_BASE after fetchLatestRelease exercise ($BIN_VER_REPINNED)"
-else
-  t1bad "T: re-pin to $EXPECTED_BASE failed after fetchLatestRelease exercise (got $BIN_VER_REPINNED) -- later sections would test the wrong binary"
-fi
-MARK=$(restart_provider)
-CID=$(wait_client_id "$MARK" 120)
-[ -n "$CID" ] && ok "T: provider healthy on $EXPECTED_BASE after re-pin (client_id ${CID:0:12}…)" || bad "T: no client_id after re-pin restart"
 
 
 # ---------- H2. Hotswap on systemd ----------
@@ -1035,7 +1036,6 @@ section "V. Hotswap decline and engage"
 # same-tag re-apply) means a genuine version change is observed, not a
 # no-op. EXPECTED_VERSION is restored at the end of this section for
 # everything downstream.
-OLD_HOTSWAP_VERSION="v2026.9.9-1788916951-meso"
 V_HSWAP_TAGS=$(curl -fsS "https://api.github.com/repos/full-bars/meso-miner/releases?per_page=30" 2>/dev/null \
   | grep -oE '"tag_name": "v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso"' \
   | grep -v -- '-hub' | sed 's/"tag_name": "//;s/"$//' | sort -r | head -2)
@@ -1049,28 +1049,18 @@ if [ -z "$V_TAG_A" ] || [ -z "$V_TAG_B" ]; then
 fi
 if [ "${V_TAG_MISSING:-0}" != "1" ]; then
 
-# V1: old provider (<31), Type=simple -> VERSION decline.
-run_check "V1: install pre-hotswap provider $OLD_HOTSWAP_VERSION" timeout 300 urnet-tools update --tag "$OLD_HOTSWAP_VERSION" -f 2>&1
-V_TYPE=$(runuser -u urnet -- env XDG_RUNTIME_DIR=/run/user/$(id -u urnet) systemctl --user show -p Type --value urnetwork.service 2>/dev/null)
-[ "$V_TYPE" = "simple" ] && ok "V1: unit is Type=simple ahead of the version-gate test" || bad "V1: unit Type is '$V_TYPE', want simple"
-V1_OUT=$(timeout 300 urnet-tools update --tag "$V_TAG_A" -f 2>&1); V1_RC=$?
-echo "$V1_OUT" | grep -iE "hotswap|does not support" | tee -a "$REPORT"
-if [ "$V1_RC" -eq 124 ]; then
-  t1bad "V1: update HUNG on the version-gate decline path"
-elif echo "$V1_OUT" | grep -qi "does not support zero-downtime hotswap"; then
-  ok "V1: hotswap declined citing VERSION (exact: 'does not support zero-downtime hotswap')"
-else
-  bad "V1: expected a VERSION-gate hotswap decline; message not found in update output"
+# No verified published baseline predates hotswap and has a safe updater.
+echo "KNOWN-GAP: V1: no verified safe pre-hotswap release is available" | tee -a "$REPORT"
+# V2 starts from a hotswap-capable release even when V1 is skipped.
+if ! run_check "V2: install hotswap-capable baseline $V_TAG_A" timeout 300 urnet-tools update --tag "$V_TAG_A" -f; then
+  t1bad "V2: baseline install failed. Stopping later sections."
+  exit 1
 fi
-if echo "$V1_OUT" | grep -qi "is not Type=notify"; then
-  bad "V1: unit-type decline message appeared on the VERSION-gate step -- wrong gate reached first"
+V2_BASE_VERSION=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE 'v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso' || true)
+if [ "$V2_BASE_VERSION" != "$V_BASE_A" ]; then
+  t1bad "V2: baseline version is $V2_BASE_VERSION, expected $V_BASE_A. Stopping later sections."
+  exit 1
 fi
-[ "$V1_RC" -eq 0 ] && ok "V1: update fell back to a normal restart and completed (exit 0)" || bad "V1: update did not complete after the VERSION-gate decline (exit $V1_RC)"
-BIN_VER_V1=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
-echo "$BIN_VER_V1" | grep -qF "$V_BASE_A" && ok "V1: fallback restart landed on $V_BASE_A ($BIN_VER_V1)" || bad "V1: binary is $BIN_VER_V1 after fallback restart, want $V_BASE_A"
-MARK=$(restart_provider)
-CID_V1=$(wait_client_id "$MARK" 120)
-[ -n "$CID_V1" ] && ok "V1: provider healthy after VERSION-gate decline+restart (client_id ${CID_V1:0:12}…)" || bad "V1: no client_id after V1"
 
 # V2: >=31 provider (now $V_TAG_A), Type=simple -> UNIT TYPE decline.
 # ErrHotSwapUnitNotNotify (hotSwapUnitOK, commit 4b54e915) means urnet-tools
@@ -1109,7 +1099,7 @@ if [ -n "$V2_PID_BEFORE" ] && [ -n "$V2_PID_AFTER" ] && [ "$V2_PID_BEFORE" != "$
 else
   bad "V2: PID did not change ($V2_PID_BEFORE) -- update looks like a no-op on this Type=simple node (the exact bug 4b54e915 fixed)"
 fi
-BIN_VER_V2=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
+BIN_VER_V2=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso" || true)
 echo "$BIN_VER_V2" | grep -qF "$V_BASE_B" && ok "V2: fallback restart landed on $V_BASE_B ($BIN_VER_V2)" || bad "V2: binary is $BIN_VER_V2 after fallback restart, want $V_BASE_B"
 MARK=$(restart_provider)
 CID_V2=$(wait_client_id "$MARK" 120)
@@ -1135,7 +1125,7 @@ CID_V3PRE=$(wait_client_id "$MARK" 120)
 [ -n "$CID_V3PRE" ] || bad "V3: pre-engage restart under Type=notify produced no client_id"
 V3_TYPE=$(runuser -u urnet -- env XDG_RUNTIME_DIR=/run/user/$(id -u urnet) systemctl --user show -p Type --value urnetwork.service 2>/dev/null)
 [ "$V3_TYPE" = "notify" ] && ok "V3: unit is Type=notify ahead of the engage test" || bad "V3: unit Type is '$V3_TYPE', want notify"
-BIN_VER_V3PRE=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
+BIN_VER_V3PRE=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso" || true)
 echo "$BIN_VER_V3PRE" | grep -qF "$V_BASE_A" && ok "V3: running $V_BASE_A ahead of the engage test (genuine transition, not a same-tag re-apply)" || bad "V3: running $BIN_VER_V3PRE ahead of the engage test, want $V_BASE_A"
 
 V3_PID_BEFORE=$(pgrep -u urnet -f 'urnetwork provide' | head -1)
@@ -1174,7 +1164,7 @@ if [ -n "$SOCK_OWNER_PID" ]; then
 else
   echo "INFO: lsof unavailable or socket owner not resolvable; relied on urnet-tools status reachability above" | tee -a "$REPORT"
 fi
-BIN_VER_V3=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
+BIN_VER_V3=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso" || true)
 echo "$BIN_VER_V3" | grep -qF "$V_BASE_B" && ok "V3: hotswap landed on $V_BASE_B ($BIN_VER_V3), a genuine version transition" || bad "V3: running image is $BIN_VER_V3 after the handoff, want $V_BASE_B"
 CID_V3=$(wait_client_id "$V3_MARK" 30)
 [ -n "$CID_V3" ] && ok "V3: identity continuity confirmed post-handoff (client_id ${CID_V3:0:12}…)" || echo "INFO: no fresh client_id line post-handoff (may be expected: identity persists rather than being re-logged)" | tee -a "$REPORT"
@@ -1188,7 +1178,7 @@ CID=$(wait_client_id "$MARK" 120)
 [ -n "$CID" ] && ok "V: cleanup restart ok" || bad "V: cleanup restart produced no client_id"
 V_TYPE_AFTER=$(runuser -u urnet -- env XDG_RUNTIME_DIR=/run/user/$(id -u urnet) systemctl --user show -p Type --value urnetwork.service 2>/dev/null)
 [ "$V_TYPE_AFTER" = "simple" ] && ok "V: unit Type reverted to simple" || bad "V: unit Type is '$V_TYPE_AFTER' after cleanup, want simple"
-BIN_VER_VCLEAN=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v3\.23\.0-fix\.[0-9.]+" || true)
+BIN_VER_VCLEAN=$(/home/urnet/.local/share/urnetwork-provider/bin/urnetwork --version 2>&1 | grep -m1 -oE "v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso" || true)
 echo "$BIN_VER_VCLEAN" | grep -qF "$EXPECTED_BASE" && ok "V: binary back to $EXPECTED_BASE after hotswap battery" || t1bad "V: binary is $BIN_VER_VCLEAN after hotswap battery, want $EXPECTED_BASE"
 
 fi
