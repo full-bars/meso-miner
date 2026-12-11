@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 
@@ -85,8 +86,13 @@ func TestH3PacketConnProxyAddressErrorsAreRedacted(t *testing.T) {
 		Address: malformed,
 	}
 
-	factory := newH3PacketConnFactory(settings)
-	_, err := factory(t.Context())
+	// The slot hands out an endpoint, and the relay dial fails on the first write.
+	endpoint, err := verifiedH3TestSlot(t, settings).packetConnFactory()(t.Context())
+	if err != nil {
+		t.Fatalf("slot refused an endpoint: %v", err)
+	}
+	defer endpoint.Close()
+	_, err = endpoint.WriteTo([]byte("x"), &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443})
 	if err == nil {
 		t.Fatal("expected error from malformed address, got nil")
 	}
