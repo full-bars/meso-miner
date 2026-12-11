@@ -408,3 +408,11 @@ An extender host exports one series per carrier (`tcp-443`, `udp-443`, `udp-4053
 `urnet_client_limit_held_clients` counts live clients with an active hold. `urnet_client_limit_hold_remaining_seconds` is the longest remaining live hold, or zero when none are active. Persisted holds for clients that are not currently registered are excluded.
 
 `urnet_proxy_udp_circuit{state}` counts live proxy slots whose UDP circuit is `ok`, `failed`, or `unchecked`. It does not include the direct slot.
+
+The process-local `urnet_h3_connect_failure_detail_total` counter breaks H3,
+WhoDis and DNS pump connection failures down by `mode`, `stage` and `reason`.
+Stages are `setup`, `resolve`, `dial` and `auth`. The dial stage includes socket
+setup, translation and QUIC. With early QUIC dialing, auth can also include a
+handshake failure. Reasons are `timeout`, `canceled` and `other`. The counter
+uses the same exclusions as the existing connect failure count. It resets when
+the process restarts and does not contain addresses or error messages.
