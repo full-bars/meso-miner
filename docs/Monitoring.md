@@ -341,7 +341,7 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_url_proxy_grades` | gauge | `tier` | URL-sourced proxies by grade: A, B, C, D or F. The URL cache does not store pending status. |
 | `urnet_url_proxy_ungraded` | gauge | | URL-sourced proxies not yet graded |
 | `urnet_contracts_total` | counter | `result` | Contract outcomes since start, persisted across restarts |
-| `urnet_errors_total` | counter | `category` | Errors since start, persisted across restarts |
+| `urnet_errors_total` | counter | `category` | Recorded errors, persisted across restarts. The transport category includes failed platform dials. Other categories are not comprehensive. |
 | `urnet_doh_failures_total` | counter | | DNS-over-HTTPS failures, persisted across restarts |
 | `urnet_sessions_pqe` | gauge | | Active post-quantum sessions |
 | `urnet_sessions_classical` | gauge | | Active classical sessions |
