@@ -2,7 +2,13 @@
 
 Every provider can serve Prometheus metrics at `/metrics`. The `monitoring/` bundle runs Prometheus and Grafana with a ready-made dashboard, so you can watch a whole fleet from one page.
 
-It takes two steps: turn metrics on at each provider, then start the bundle on any machine that can reach them.
+It takes two steps: confirm metrics is on at each provider (it is on by default, and `urnet-tools metrics on` turns it back on after an `off`), then start the bundle on any machine that can reach them.
+
+## Billable packet metrics
+
+`urnet_billable_packets_total{dir="rx"}` and `urnet_billable_packets_total{dir="tx"}` count observed billable IP packets received and sent by the provider. They reset on restart. These counts do not include all socket traffic.
+
+The aggregate byte and packet counters retain observed values when a proxy leaves. Traffic from a proxy that both appears and leaves between scrapes can be missed. They reset on process restart. Use the lifetime metrics for persistent totals.
 
 ## IPv4 versus IPv6 metrics
 
@@ -248,9 +254,9 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_tls_hello_info` | gauge | `hello`, `chrome_version` | Always 1. `hello` is the mode the provider selected (`chrome` or `go`). Normal and resilient dials fall back to Go's hello for a configuration the Chrome hello cannot carry, and the direct health probe always uses Go's hello, so the gauge shows the setting and not the hello of every connection. `chrome_version` is the Chrome release the Chrome profile follows, which shows how old the profile is |
 | `urnet_uptime_seconds` | gauge | | Provider uptime |
 | `urnet_process_start_time_seconds` | gauge | | Unix time the current provider process started |
-| `urnet_billable_bytes_total` | counter | `direction` | Billable bytes, all proxies, persisted across restarts |
+| `urnet_billable_bytes_total` | counter | `direction` | Observed billable bytes across proxies in this process |
 | `urnet_billable_packets_total` | counter | `dir` | Billable IP packets across registered proxies by direction. Counts reset on restart |
-| `urnet_bytes_total` | counter | `direction` | All bytes, all proxies, persisted across restarts |
+| `urnet_bytes_total` | counter | `direction` | Observed bytes across proxies in this process |
 | `urnet_clients_active` | gauge | | Active clients, all proxies |
 | `urnet_connections_active` | gauge | | Active connections |
 | `urnet_transport_frames_total` | counter | `mode`, `dir` | Payload frames carried by each platform transport mode (`h1`, `h1_websocket`, `h1_plus`, `h3`, `h3dns`, `h3dnspump`) per direction. The `h1` total is the sum of `h1_websocket` and `h1_plus`. Keepalives and speed or latency echoes are excluded, persisted across restarts |
