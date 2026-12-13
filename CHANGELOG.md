@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- **Session traffic counters no longer absorb a hot-swap catch-up jump.** The snapshot sampler read raw per-proxy byte totals while the lifetime path subtracted inherited bytes, so a delayed counter catch-up after takeover added up to one flush window of the retiring parent's traffic to the successor's session billed, moved and directional rates. The sampler now reads process-local bytes with inherited totals subtracted (`provider/node_snapshot.go`, `proxy_health.go`).
 - **`urtop` and `urnet-tools` explain when a running provider's control socket does not answer.** When dialing `provider.sock` fails with a missing socket or connection refused and a provider process of the same user is running, the error names the socket path and says restarting the provider rebinds it. When no provider process is running, the error says the provider is not running.
 - **Mainnet fleet commands run on Finney runtimes 500 to 502.** The fleet path takes the chain's runtime and transaction version from the authority document. Register and publish sign with a check that older builds do not know, so they need this build on runtime 501 and 502.
 - **Proxy H3 fallbacks work with `h3 max` (the old `all` still works), `h3 N` and `h3 auto`.** Selected slots use a verified SOCKS5 UDP relay and resolve carrier names through DoH over the same proxy. Memory limits cap the ranked set.
