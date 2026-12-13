@@ -1786,9 +1786,9 @@ func runLifetimeCollectorWithDone(ctx context.Context, ticks, syncTicks <-chan t
 		a1, a2, a3, a4, a5, a6, a7 := rollup[0], rollup[1], rollup[2], rollup[3], rollup[4], rollup[5], rollup[6]
 		current := lifetimeLogState{counters: [7]uint64{a1, a2, a3, a4, a5, a6, a7}, trafficSince: trafficSince, trafficApprox: trafficApprox, epoch: trafficEpoch}
 		if current.shouldLog(lifetimeLog, relaySampleTime.Sub(lastLifetimeLog) >= logEvery) {
-			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s\n",
+			tlog("♾️ [lifetime] all-time (%s): post-quantum=%d classical=%d contracts_acquired=%d denied=%d proxies_recovered=%d lost=%d billable_total=%s (%s)\n",
 				sinceLabel(lifeSince, lifeApprox),
-				a1, a2, a3, a4, a5, a6, fmtBytes(a7))
+				a1, a2, a3, a4, a5, a6, fmtBytes(a7), sinceLabel(trafficSince, trafficApprox))
 			lifetimeLog = current
 			lastLifetimeLog = relaySampleTime
 		}
