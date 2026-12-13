@@ -13,6 +13,8 @@
 
 ### Changed
 
+- **Sonar shows a rotating radar with afterglow.** A capability scan shows its progress in a scan view and restores the chosen heatmap when it ends.
+
 - **The `moved` figure and the proxy counter rows say what they count.** `moved` is every byte on the provider's sockets, including forwarded and control traffic, so it is expected to be larger than billable. The Bytes page dates the lifetime figures when the provider records their start, and its per-proxy rows are sums that include each record's restored history, not live readings. `urnet-tools status` prints lifetime moved on its moved row.
 
 ### Fixed
