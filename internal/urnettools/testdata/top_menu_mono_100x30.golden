@@ -11,8 +11,8 @@
 +--------------------------|  Dot fade time     < 5 s >                 |                          |
 + Total traffic, 10m ------|  Heatmap style     < Glow >                |ients   212               |
 |60 MiB/s+                 |  Capability scan   < press Enter >         |ssions  200 pqe / 12 cl   |
-|        |           ._    |  Reset traffic     < confirm >             |essure  ###---------- 0.21|
-|        |       _-=###+-_ |  Reset clients     < confirm >             |                          |
+|        |           ._    |  Reset lifetime traffic< confirm >         |essure  ###---------- 0.21|
+|        |       _-=###+-_ |  Reset unique clients< confirm >           |                          |
 |30 MiB/s+    _-+#########+|  The colors of the whole dashboard.        |                          |
 |        | _~+#############|                                            |                          |
 |        |*################|                                            |--------------------------+
