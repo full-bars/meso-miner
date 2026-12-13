@@ -171,12 +171,13 @@ func TestTopFourResourceRowsFitAt80x24(t *testing.T) {
 		reason  string
 		restart bool
 		want    []string
+		absent  []string
 	}{
-		{"lifetime totals", "", false, []string{" lifetime 300.0 GiB", " lifetime 500.0 GiB", "gor   42"}},
-		{"restart pending", "", true, []string{"RESTART PENDING", "gor   42"}},
-		{"one line reason", short, false, []string{short, "gor   42"}},
+		{"lifetime totals", "", false, []string{"RATE", "clients", "gor   42"}, []string{"BYTES", " lifetime "}},
+		{"restart pending", "", true, []string{"RESTART PENDING", "gor   42"}, nil},
+		{"one line reason", short, false, []string{short, "gor   42"}, nil},
 		// Too much for one screen: the Now panel keeps the whole reason.
-		{"two line reason", long, true, []string{"RESTART PENDING", "route answered", "heap", "fds", "rss"}},
+		{"two line reason", long, true, []string{"RESTART PENDING", "route answered", "heap", "fds", "rss"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestModel(tui.DefaultTheme(), topProviders(1), &fakeClock{t: topBase})
@@ -195,6 +196,11 @@ func TestTopFourResourceRowsFitAt80x24(t *testing.T) {
 			for _, want := range append(tc.want, "pressure") {
 				if !strings.Contains(got, want) {
 					t.Errorf("80x24 missing %q:\n%s", want, got)
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(got, absent) {
+					t.Errorf("80x24 unexpected %q:\n%s", absent, got)
 				}
 			}
 		})
