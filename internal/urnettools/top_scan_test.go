@@ -264,27 +264,26 @@ func TestTopScanFailureReportedWithoutRetry(t *testing.T) {
 	})
 }
 
-func TestTopScanForcesSonarWithoutSaving(t *testing.T) {
+func TestTopScanShowsViewAndRestoresStyle(t *testing.T) {
 	m := topHeatGridModel(t, tui.DefaultTheme(), 50)
 	m.proxyHeatmapStyle = heatmapGlow
 	before := m.settings().ProxyHeatmapStyle
+	idle := tui.New(80, 20)
+	m.drawProxyHeatmap(idle)
 	m.snap.Proxies.Scan = &SnapshotProxyScan{Running: true, Checked: 1, Total: 2}
-
-	got, sonar := tui.New(80, 20), tui.New(80, 20)
-	m.drawProxyHeatmap(got)
-	m.drawProxySonar(sonar)
-	if got.String() != sonar.String() {
-		t.Fatal("a running scan did not force the Sonar renderer")
+	scanning := tui.New(80, 20)
+	m.drawProxyHeatmap(scanning)
+	if !strings.Contains(scanning.String(), "scanning") || !strings.Contains(scanning.String(), "1/2") {
+		t.Fatal("scan view missing progress")
 	}
 	if m.proxyHeatmapStyle != heatmapGlow || m.settings().ProxyHeatmapStyle != before {
-		t.Fatal("the forced Sonar style changed the saved heatmap style")
+		t.Fatal("saved style changed")
 	}
-
 	m.snap.Proxies.Scan.Running = false
-	glow := tui.New(80, 20)
-	m.drawProxyHeatmap(glow)
-	if glow.String() == sonar.String() {
-		t.Fatal("Sonar stayed forced after the scan stopped")
+	restored := tui.New(80, 20)
+	m.drawProxyHeatmap(restored)
+	if restored.String() != idle.String() {
+		t.Fatal("chosen style not restored")
 	}
 }
 
