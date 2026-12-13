@@ -381,6 +381,11 @@ func isSocketUnavailable(err error) bool {
 	if err == nil {
 		return false
 	}
+	// A failure after the request was written proves nothing about the socket, and the provider may
+	// already have acted on it. Queuing a retry for it could apply the same change twice.
+	if controlRequestOutcomeUnknown(err) {
+		return false
+	}
 	if os.IsNotExist(err) || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}

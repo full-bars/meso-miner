@@ -27,6 +27,8 @@ func TestIsSocketUnavailableTreatsWinsockNetDownAsUnavailable(t *testing.T) {
 		{"refused", dial(syscall.ECONNREFUSED), true},
 		{"permission denied is not unavailable", dial(syscall.EACCES), false},
 		{"unrelated errno", dial(syscall.Errno(10049)), false},
+		{"read failure after the request was sent", &controlRequestUnconfirmed{err: dial(syscall.Errno(10050))}, false},
+		{"dead network text after the request was sent", &controlRequestUnconfirmed{err: errors.New("read: a socket operation encountered a dead network")}, false},
 		{"nil", nil, false},
 	}
 	for _, tc := range cases {
