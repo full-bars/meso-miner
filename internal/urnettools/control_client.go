@@ -527,7 +527,8 @@ func sendSocketRequestCheckedRaw(sockPath string, req controlRequest, timeout ti
 	}
 
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return controlResponse{}, err
+		// Part of the request may have reached the provider before the write failed.
+		return controlResponse{}, &controlRequestUnconfirmed{err: err}
 	}
 	var resp controlResponse
 	// Cap the response read: provider.sock can be attacker-replaced (it
