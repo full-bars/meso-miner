@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Retry the control socket bind during provider restarts and restore it if it stops answering.
+
 ### Added
 
 - **`urnet-tools usage direct` shows direct traffic.** The command displays direct-only cards and graphs from tracked hourly snapshots. The aggregate usage view includes the direct share since tracking began.
