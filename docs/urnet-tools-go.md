@@ -224,7 +224,7 @@ The panel opens with a `RATE` block. `billable` and `total` each show the curren
 
 When the provider reports IP family counters, a `family` line shows the IPv4 and IPv6 share of the billable rate. The shares are whole numbers that add to 100 and use the IPv4 and IPv6 palette colors. The line is left out when the provider sends no family block or the panel has no row for it.
 
-A `BYTES` block follows. Its `session` column shows the billable and moved bytes of the current provider process, and its `lifetime` column shows the saved lifetime totals when the provider has them. A missing lifetime figure shows `-`, and a short terminal leaves the whole column out. The block uses the short units. The full figures are on the Bytes page.
+A `BYTES` block follows. Its `session` column shows the billable and moved bytes of the current provider process, and its `lifetime` column shows the saved lifetime totals when the provider has them. A missing lifetime figure shows `-`. On a short panel that also shows unique client counts, the whole block is left out. The block uses the short units. The full figures are on the Bytes page.
 
 ## The Bytes page
 
@@ -276,7 +276,7 @@ The page appears only when the provider reports the split. A provider that preda
 
 ## Lifetime totals and unique clients
 
-The `BYTES` block in the Now panel shows billable and moved bytes for the current provider process in the `session` column and, when available, their saved lifetime totals in the `lifetime` column. On upgrade from an earlier build that persisted only billable bytes, lifetime moved starts at zero and can read lower than lifetime billed until new traffic accumulates. `clients` is the current client count. `uniq all` counts distinct source client IDs observed since tracking began, and `1h / 24h` counts distinct IDs with traffic during the last hour and day. These are network client IDs, not necessarily distinct people or devices. Counts start when the provider first records them, so earlier client history is not included.
+The `BYTES` block in the Now panel shows billable and moved bytes for the current provider process in the `session` column and, when available, their saved lifetime totals in the `lifetime` column. On upgrade from an earlier build that persisted only billable bytes, lifetime moved starts at zero and can read lower than lifetime billable until new traffic accumulates. `clients` is the current client count. `uniq all` counts distinct source client IDs observed since tracking began, and `1h / 24h` counts distinct IDs with traffic during the last hour and day. These are network client IDs, not necessarily distinct people or devices. Counts start when the provider first records them, so earlier client history is not included.
 
 Only totals are saved, in `~/.urnetwork/lifetime_metrics.json`: bytes, a client count and the dates they began. Client IDs stay in memory, are dropped 24 hours after their last packet and are never written to disk. So `1h / 24h` start empty after a restart, and `uniq all` counts a client again when its traffic spans a restart, an update or a hot swap, or when it comes back after 24 hours without traffic.
 
@@ -502,8 +502,9 @@ every invocation, so logging them would bury the writes that matter.
 
 > [!TIP]
 > `urnet-tools status` also reports whether the control socket is actually
-> bound. A running PID with no reachable socket means a startup failure or a
-> same-user collision, not a healthy provider.
+> bound. A running PID with no reachable socket means a provider that waits for
+> an old process to release the socket, a dead socket that the 30 second check
+> has not replaced yet, or a second provider of the same user.
 
 ---
 

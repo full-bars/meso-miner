@@ -8,6 +8,60 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 
 
+## Control socket keeps retrying the bind and rebinds a dead socket
+
+**Purpose**: A restart can start the new provider while the old process still holds the control socket. The new provider then ran with no control socket until its next restart. When the old process exited, it could leave a socket file with nothing listening on it, and `urnet-tools` could not reach the provider. The provider now binds the socket again on its own.
+
+**Files changed**: `provider/control_socket.go`, `provider/pending_overrides.go`, `provider/main.go`.
+
+**Tests changed**: `provider/control_socket_rebind_test.go` (new), `provider/control_socket_test.go`, `provider/control_listen_window_test.go` (new).
+
+**Behavior**:
+- **Retry while another process holds the socket.** When the path has a live listener, the provider tries again every second. It logs the first failure, then one more line about every 60 attempts. It never takes a socket from a live holder.
+- **Bind when the holder lets go.** After a later bind, the provider merges the override queue before it accepts socket changes, the same order as the startup bind. Commands sent while no socket answered apply at that point, without waiting for the next restart.
+- **Check every 30 seconds.** A bound socket is dialed every 30 seconds. If it does not answer, or its file is gone, the provider binds again.
+- **Leave a socket it does not own alone.** Closing an old listener leaves the path alone, so a socket that another process bound there in the meantime stays in place.
+- **Stale files are still removed.** A file left by a killed process, with nothing listening on it, is removed at bind.
+- **Other start errors still stop the start.** At start, a bind error other than a live listener is returned to the caller, for example when the home directory is missing. After start, the same error is retried.
+
+**How to Identify in New Upstream**: Search for `controlSocketBinder`, `newControlSocketBinder` and `startControlSocketHooked`.
+
+---
+
+## urtop Now panel with rate and bytes blocks, and a Bytes page
+
+**Purpose**: The Now panel listed rates, lifetime totals and moved bytes as separate rows. An operator had to read several lines to compare a rate with a total. The panel now has a rate block and a bytes block. The full byte figures sit on their own page.
+
+**Files changed**: `internal/urnettools/top_view.go`, `internal/urnettools/top_page_bytes.go` (new), `internal/urnettools/top_pages.go`, `internal/urnettools/top_model.go`.
+
+**Tests changed**: `internal/urnettools/top_now_layout_test.go` (new), and the screen goldens under `internal/urnettools/testdata/`.
+
+**Behavior**:
+- **RATE block.** `billable` and `total` show the current rate under `now`. The one and five minute averages sit beside it under `1m` and `5m`. A narrow panel drops `5m` first, then `1m`. The `now` column always stays.
+- **BYTES block.** `session` shows the billable and moved bytes of the current provider process. `lifetime` shows the saved totals, or `-` when the provider sends none. On a short panel that also shows unique client counts, the whole block is left out. The Bytes page still has the figures.
+- **Bytes page.** Press `b`. The page lists session and lifetime billable and moved bytes in full units. Under `proxy counters, sum over live proxies`, it lists the IPv4 and IPv6 sums of the live proxies. The page appears only when the provider reports traffic.
+
+**How to Identify in New Upstream**: Search for `drawBytesPage`, `hideNowBytes` and `showLifetimeTraffic`.
+
+---
+
+## Clear message when the provider runs but its control socket does not answer
+
+**Purpose**: When the control socket did not answer, `urnet-tools` printed the raw dial error, such as a missing socket file or a refused connection. A stopped provider and a running provider with a dead socket looked the same. The command now says which of the two it is.
+
+**Files changed**: `internal/urnettools/control_client.go`, `internal/urnettools/snapshot.go`.
+
+**Tests changed**: `internal/urnettools/control_socket_hint_test.go` (new).
+
+**Behavior**:
+- **Running, socket silent.** The message is `provider is running, but its control socket <path> does not answer. Restart the provider to rebind it`. A same-user provider counts as running when its state directory is the socket's directory, or when it reports no state directory. The provider also binds the socket again on its own when the socket stops answering, within about 30 seconds (see the control socket entry above), so a restart is no longer the only fix.
+- **Not running.** The message is `provider is not running (control socket <path> unavailable)`.
+- **Where it shows.** `urnet-tools status` prints the running-case message under its normal output when the provider is running. The other commands return the message as their error.
+
+**How to Identify in New Upstream**: Search for `classifySocketDialError`, `sameUserProviderRunning` and `socketHintError`.
+
+---
+
 ## Proxy slot UDP check runs from slot start, with an optimistic window
 
 **Purpose**: A proxy slot's UDP verdict used to be produced by the flow that needed it, inside the NAT's UDP buffer mutex, and a relay that died after the verdict kept failing every flow for up to 30 minutes. The slot now checks from slot start, carries flows optimistically until the first answer, and opens the circuit the moment a check or an association fails.

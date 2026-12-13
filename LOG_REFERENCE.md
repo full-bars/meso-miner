@@ -97,6 +97,28 @@ can build a history instead of waiting behind the whole cold list.
 > `no history yet`. That is expected on a first run and until the provider
 > has observed billable traffic. It is not an error.
 
+### Control socket bind and retry
+
+The provider binds `~/.urnetwork/provider.sock` at start. When another process still holds the socket, the provider keeps trying. It also checks its bound socket every 30 seconds and binds again when the socket stops answering. These lines show each step:
+
+```
+⚠️ [control] control socket <home>/.urnetwork/provider.sock already has a live listener (live listener); is another provider instance running?; urnet-tools cannot reach this provider yet, trying again every 1s
+⚠️ [control] failed to bind the control socket, trying again every 1s: control socket chmod: <error>
+⚠️ [control] socket <home>/.urnetwork/provider.sock does not answer, binding it again
+[control] control socket bound after 3 failed attempts
+```
+
+`<home>` is the home directory of the user that runs the provider.
+
+| Line | When it appears | Meaning and what to do |
+|---|---|---|
+| `control socket <path> already has a live listener (live listener); ...` | At the first failed bind while another process holds the socket, then about once a minute while it still does. | The old provider is usually still shutting down after a restart. The new provider keeps running and binds the socket when the old one exits. If the line stays after the old process should be gone, run `sudo urnet-tools providers --all` to look for a second provider of the same user. |
+| `failed to bind the control socket, trying again every 1s: <error>` | After start, at the first failed bind for a reason other than a live listener, then about once a minute. The error names the step that failed: `control socket listen`, `control socket chmod`, `control socket ACL`, or the error from removing a stale file. | Check the owner and permissions of `~/.urnetwork`. The provider keeps trying until the step succeeds. |
+| `socket <path> does not answer, binding it again` | Each time the 30 second check finds the bound socket silent or its file gone. The bind attempt follows. A failed bind logs one of the lines above. | The provider recovers without a restart. If the line repeats often, something keeps removing or replacing `provider.sock`. |
+| `control socket bound after <n> failed attempts` | When a bind succeeds after one or more failed attempts. `<n>` counts the failed attempts since the last success. | The socket is up. No action is needed. |
+
+After a bind that happens later, the provider merges the queued changes again, as it does at start. A line such as `applied <n> queued override(s) from <claimed file>: <list>` can follow. The `control socket listening <duration> after the queue merge` line does not appear after a later bind, because it times the startup bind only.
+
 ---
 
 ## ⚙️ Settings Changes (v31+)
