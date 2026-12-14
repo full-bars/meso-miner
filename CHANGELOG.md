@@ -4,6 +4,8 @@
 
 ### Added
 
+- **The Transports page in `urnet-tools top` shows transport diagnostics.** The caption names the effective H3 mode. On a box wider than 78 columns, the table adds attempts, failures, last error, next retry, oldest session and datagram RX drop columns for each transport that reports them. Counters show a per-minute rate over the window, or the total since start before a second reading. A share under 1% shows `<1%`. The page ends with the end-to-end handshake counts since start: attempts, TLS outcomes, identity checks, PQE and non-PQE sessions, and the TLS curves.
+
 - **Heatmap dot motion and onset flashes in `urnet-tools top`.** Busy up cells breathe faster and deeper with traffic, while idle and non-up cells stay still. An up proxy flashes white for 350 ms on traffic onset or a three-bucket jump, with a two-second per-proxy cooldown and a frame strobe guard when more than a quarter of visible up cells would flash. The `m` menu adds `Dot motion` (`proxy.motion`: `off`, `flash`, `pulse`, default `pulse`). `mono` and `ASCII` use bold, dim and reverse. A shared 150 ms redraw ticker runs only when Sonar or active heatmap motion needs it.
 
 - **A labelled Now panel and a Bytes page in `urnet-tools top`.** The panel groups the rates under `RATE`, with now, 1m and 5m columns and a family share line, and the byte totals under `BYTES`, with session and lifetime columns. The per-proxy billable and moved sums move to the Bytes page on key `b`, under a caption that names them as proxy counter sums with their restored history.
@@ -19,6 +21,8 @@
 
 ### Changed
 
+- **The page 1 throughput graphs in `urnet-tools top` draw a mirrored trace on a cube-root scale.** A small rate stays visible beside a burst. The footer reads `Cube-root scale` and `◆ peak`, and on a time window it also gives the peak rate. The trace draws in every style, ASCII and block included. A tall graph adds axis labels between the top and the middle. The value scale rises at once when a burst needs it and comes down only after the peak has stayed low for 30 seconds, or for the window when that is shorter.
+
 - **Sonar shows a rotating radar with afterglow.** A capability scan shows its progress in a scan view and restores the chosen heatmap when it ends.
 
 - **The `moved` figure and the proxy counter rows say what they count.** `moved` is every byte on the provider's sockets, including forwarded and control traffic, so it is expected to be larger than billable. The Bytes page dates the lifetime figures when the provider records their start, and its per-proxy rows are sums that include each record's restored history, not live readings. `urnet-tools status` prints lifetime moved on its moved row.
@@ -27,6 +31,10 @@
 ### Fixed
 
 - **The extender's HTTP/3 dial works with quic-go v0.66.0.** The dial runs its own HTTP/3 request and response framing in `net_extender_h3_stream.go` and no longer uses the library's request stream. A response must match its declared `Content-Length`: a DATA frame that runs past it, or a stream that ends before it, fails the dial. A GOAWAY from the relay stops new requests on that connection, and a GOAWAY with a bad stream ID closes it. A control stream the relay closes before the response is a retryable failure. The setup streams honour the dial deadline, and closing a stream ends it with a FIN unless a write is blocked. It helps any provider on the HTTP/3 extender path, and most where the relay sends a declared `Content-Length`, a GOAWAY or a control stream close during setup.
+
+- **The live tail no longer redraws completed trace columns in `urnet-tools top`.** The newest column joins the history before it, but the history does not reach toward it, so a changing tail cannot redraw a column that is already complete.
+
+- **Large transport attempt rates print in fixed notation.** A rate of 1000 per minute printed as `1e+03`. It prints as `1000/min` now.
 
 - **Counter totals from two provider processes.** The draining process and its successor both write `metrics_counters.json` during a handoff, and the merge kept the larger of two totals, so the smaller process's traffic disappeared. A write now adds only the increments the writer counted to the latest stored totals, under a short inter-process lock, and the successor's catch-up adds what the draining process wrote instead of replacing its own counts. The final save at shutdown or handoff exit waits up to 250 ms for the other process to finish.
 - **Lifetime traffic totals keep a committed floor within the same traffic epoch.** `syncTrafficEpoch` and the lifetime merge path floored counters 0 through 5 against committed minimums, but not `billable_bytes` or `moved_bytes`, so a lower-value record at an equal epoch (from a restore, hand edit or lagging peer) could roll them back. Both fields are now floored to committed minimums whenever the on-disk traffic epoch matches the local epoch (`provider/lifetime_metrics.go`).

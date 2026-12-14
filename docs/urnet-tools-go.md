@@ -208,7 +208,7 @@ urnet-tools top --theme neon
 
 Press `]` or `[`, or `PageDown` and `PageUp`, to move between pages. A number key goes straight to a page, a click on a strip tab does the same, and `b` opens the Bytes page directly. The strip is on by default and `p` hides it or shows it again. A hidden strip gives its row back to the graphs. Page 1 keeps the dashboard that earlier versions drew.
 
-The overview graphs on page 1 are mirrored, like the graphs in btop. An idle graph is a thin line on the middle row. A busy graph grows up and down from that row. The axis shows the top value on the first and last row and zero on the middle row. This applies to the braille style with at least three rows.
+The throughput graphs on page 1 (Billable and Total, or one Throughput graph on a short screen) are mirrored, like the graphs in btop. An idle graph is a thin line on the middle row. A busy graph grows up and down from that row. The height grows with the cube root of the rate, so a small rate stays visible beside a burst. The footer under each graph reads `Cube-root scale`, followed by `◆ peak` (`^` in ASCII) and, on a time window when it fits, the peak rate. The axis shows the top value on the first and last row and zero on the middle row, and a graph of nine rows or more adds labels between them. The mirrored trace draws in every symbol style. The value scale rises at once when a burst needs it, and it comes down only after the peak has stayed low for 30 seconds, or for the window when that is shorter.
 
 Page 2 draws the mirrored transfer chart, with billable traffic above the center line and total traffic below it. Pages 3 and 4 draw billable and total traffic by direction, upload above the line and download below. Page 3 also draws the billable packet rate as a pink curve that scales on its own peak, so a packet rate and a byte rate each reach their own maximum. Page 5 draws the share of the last 60 seconds that each transport carried, with H1 and H1+ as separate segments. A page is left out of the strip when the provider reports nothing for it.
 
@@ -254,6 +254,12 @@ H1 connections: 25, of them 5 on the H1+ carrier (20%)
 ```
 
 The window is 60 seconds, the same window the Remote page draws. The page differences the newest transport counters against the newest reading a window back; a session shorter than a window uses the oldest reading it has, so the bar is live from the second poll and the caption names the span it covers.
+
+The caption also names the provider's effective H3 mode when the provider reports it, for example `H3 mode: on (beside H1 on the direct slot)`. The modes are `off`, `direct`, `on`, a count of proxies, `all` and `auto`.
+
+A kind that carried traffic but less than 1% of the window shows `<1%` in place of its share. A kind that carried nothing shows `unused`. The table in the sample is the layout at 80 columns. On a box wider than 78 columns the table adds attempts, failures, last error, next retry, oldest session and datagram RX drops for each transport that reports them. Those columns give way in the reverse order when the width runs short, so datagram RX drops go first and attempts last. A counter shows a per-minute rate over the window, or the total since start while only one reading exists.
+
+When the provider reports its end-to-end handshake tracker, the page ends with `E2E handshake since start`. It counts attempts, TLS ok and failed, identity verified and failed, PQE and non-PQE sessions, and the TLS curves the sessions negotiated. Attempts and TLS outcomes count each epoch, including rekeys. A verification opens a session only on its first verified epoch.
 
 The bar is one row across the content width. Each kind takes a run of cells in proportion to the bytes it carried, by the largest remainder, so the runs add up to exactly the bar width and every kind that carried traffic keeps at least one cell. The first and last cells are half blocks, which rounds the ends. H1 and H1+ are separate carriers and separate segments. The colors are green for H3, light blue for H1, the URnetwork blue for H1+, pink for WhoDis and yellow for its pump. The mono and ASCII themes draw the bar in `#` cells and use `*` and `o` for the markers.
 
