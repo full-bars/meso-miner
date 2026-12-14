@@ -124,6 +124,9 @@ func TestQueryExtenderEventsFromSocket(t *testing.T) {
 	}
 	dir, err := os.MkdirTemp("/tmp", "ev")
 	if err != nil {
+		dir, err = os.MkdirTemp("", "ev")
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
