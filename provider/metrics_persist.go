@@ -61,6 +61,14 @@ func restoreProviderMetricCounters(vals map[string]uint64) {
 	providerCountersRestored = true
 	providerCountersRestoreMu.Unlock()
 
+	addProviderMetricCounters(vals)
+}
+
+// addProviderMetricCounters adds a stored or catch-up delta to the provider's
+// counters. Restore uses it once at startup; the catch-up path uses it for the
+// part of the store another process wrote after this one restored, so the
+// counts this process made in between are kept.
+func addProviderMetricCounters(vals map[string]uint64) {
 	addCounterTotal(&controlCmdsAcked, vals["control_commands.acked"])
 	addCounterTotal(&controlCmdsSet, vals["control_commands.set"])
 	addCounterTotal(&controlCmdsGet, vals["control_commands.get"])
@@ -74,10 +82,8 @@ func restoreProviderMetricCounters(vals map[string]uint64) {
 	}
 }
 
-// raiseProviderMetricCounters is the catch-up counterpart of
-// restoreProviderMetricCounters: it takes each counter to at least the stored
-// value instead of adding it, so a HotSwap child picking up the parent's later
-// writes cannot double count.
+// raiseProviderMetricCounters is the Raise fallback for a source without Add:
+// it takes each counter to at least the stored value instead of adding it.
 func raiseProviderMetricCounters(vals map[string]uint64) {
 	raiseCounterTotal(&controlCmdsAcked, vals["control_commands.acked"])
 	raiseCounterTotal(&controlCmdsSet, vals["control_commands.set"])
@@ -145,6 +151,7 @@ func initMetricsCountersPersistence(startFlush bool) {
 		Name:     "provider",
 		Snapshot: providerMetricCounters,
 		Restore:  restoreProviderMetricCounters,
+		Add:      addProviderMetricCounters,
 		Raise:    raiseProviderMetricCounters,
 	})
 	providerMetricsInitOnce.Do(func() {
@@ -189,10 +196,30 @@ func startMetricsCountersAfterTakeover(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		if err := connect.CatchUpMetricsCounters(); err != nil {
+		retry := time.NewTicker(100 * time.Millisecond)
+		defer retry.Stop()
+		if err := retryMetricsCatchUp(ctx, retry.C, connect.CatchUpMetricsCounters, connect.IsMetricsCountersBusy); err != nil && ctx.Err() == nil {
 			tlog("[metrics] delayed counter catch-up after takeover failed: %v\n", err)
 		}
 	})
+}
+
+// retryMetricsCatchUp retries only contention, until the store is available or the run ends.
+func retryMetricsCatchUp(ctx context.Context, retry <-chan time.Time, catchUp func() error, isBusy func(error) bool) error {
+	for {
+		err := catchUp()
+		if err == nil || !isBusy(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case _, ok := <-retry:
+			if !ok {
+				return err
+			}
+		}
+	}
 }
 
 // flushMetricsCountersOnExit stops the periodic writer and writes the final
