@@ -4782,3 +4782,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Behavior**: a flush adds the process's own increments above a recorded baseline to the latest stored totals, under a nonblocking sidecar lock, instead of taking max per series. Catch-up adds the part of the store this process has not folded in yet and marks the imported bytes inherited, so the provider's delta accounting does not report them as new traffic. The final save waits up to 250 ms for the other process to release the store. A slot that changes identity hands its counters to the old identity's base and starts the new identity's baseline at the slot's totals, so the old bytes are not counted again under the new key. An unreadable store is left in place; an unparsable one is rebuilt.
 
 **How to Identify in New Upstream**: search for `metricsProxyApplied`, `counterSeedValues`, `tryMetricsStoreLock` and `addProviderMetricCounters`.
+
+## HTTP/3 Extender Framing on quic-go v0.66.0
+
+**Purpose**: The extender's HTTP/3 dial frames its own requests and responses (`net_extender_h3_stream.go`), so it checks `Content-Length`, GOAWAY and control-stream close on quic-go v0.66.0. It helps every provider on the HTTP/3 extender path.
