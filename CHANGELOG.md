@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Enforce the per-source TCP and UDP flow limit when admitting a new flow.
+
 ## [v2026.12.15-1125678280-meso] - 2026-12-15
 
 - Retry the control socket bind during provider restarts and restore it if it stops answering.
