@@ -4664,7 +4664,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 **Purpose**: Keep the supervisor exit contract to the provider runtime, name both runtimes when a mainnet fleet command refuses an authority document for the wrong one, and rebuild the operator documentation around symptoms.
 
-**Files Modified**: `provider/main.go`, `provider/fleet.go`, `provider/fleet_mainnet_runtime.go`, `provider/fleet_runtime_catalog.go`, `provider/fleet_mainnet_admission_test.go`, `provider/fleet_runtime_catalog_test.go`, `docs/Troubleshooting.md`, `docs/HotSwap.md`, `docs/urnet-tools-go.md`, `docs/Bittensor-Fleet.md`, `docs/Bittensor-Head-Tier.md`, `docs/Bittensor-Operations.md`, `docs/Bittensor-Quick-Start.md`, `docs/Bittensor-Hotkey-Delegation.md`, `docs/Bittensor-Claim-Daemons.md`, `docs/Bittensor-Glossary.md`, `LOG_REFERENCE.md`, `CHANGELOG.md`, `releases/next-2026-12.md`.
+**Files Modified**: `provider/main.go`, `provider/fleet.go`, `provider/fleet_mainnet_runtime.go`, `provider/fleet_runtime_catalog.go`, `provider/fleet_mainnet_admission_test.go`, `provider/fleet_runtime_catalog_test.go`, `docs/Troubleshooting.md`, `docs/HotSwap.md`, `docs/urnet-tools-go.md`, `docs/Bittensor-Fleet.md`, `docs/Bittensor-Head-Tier.md`, `docs/Bittensor-Operations.md`, `docs/Bittensor-Quick-Start.md`, `docs/Bittensor-Hotkey-Delegation.md`, `docs/Bittensor-Claim-Daemons.md`, `docs/Bittensor-Glossary.md`, `LOG_REFERENCE.md`, `CHANGELOG.md`, `releases/<tag>.md` (written at tag time).
 
 **Files Added**: `provider/exit_codes_test.go`.
 
@@ -4683,7 +4683,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 **Purpose**: Stop the optimistic handshake path from using a session or an epoch that has closed or failed its identity check, and refuse a peer certificate chain that is empty or starts with an empty certificate instead of reading it.
 
-**Files Modified**: `transfer_encrypt.go`, `CHANGELOG.md`, `releases/next-2026-12.md`.
+**Files Modified**: `transfer_encrypt.go`, `CHANGELOG.md`, `releases/<tag>.md` (written at tag time).
 
 **Changes**:
 - `optimisticallyDeliverHandshakeForEpoch` returns nil when the session context or the epoch context is closed, or when the epoch has failed its identity check.
