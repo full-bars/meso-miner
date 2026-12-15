@@ -4786,3 +4786,19 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 ## HTTP/3 Extender Framing on quic-go v0.66.0
 
 **Purpose**: The extender's HTTP/3 dial frames its own requests and responses (`net_extender_h3_stream.go`), so it checks `Content-Length`, GOAWAY and control-stream close on quic-go v0.66.0. It helps every provider on the HTTP/3 extender path.
+
+## NAT Flow-Open Cleanup and Packet Drop
+
+**Purpose**: Drop packets whose new UDP or ICMP flow closes before handoff instead of opening a second flow, and retire failed shared UDP flows from both indexes and their source session.
+
+**Files changed**: `ip.go`, `ip_icmp.go`.
+
+**How to Identify in New Upstream**: Search for `removeSequenceWithLock` and `createdSequence` in `ip.go` and `ip_icmp.go`.
+
+## Signed Operator List Endpoint Pins
+
+**Purpose**: Enforce signed operator list endpoint pins across operator auth, the supervisor, and hotkey wallet commands, skip only the failing operator in hotkey wallet commands, and retry storage failures on a one-minute timer.
+
+**Files changed**: `provider/bt_operators.go`, `provider/bt_operators_supervisor.go`, `provider/hotkey_wallet.go`.
+
+**How to Identify in New Upstream**: Search for `operatorListSigner` and `leftOut` in `provider/bt_operators.go` and `provider/hotkey_wallet.go`.

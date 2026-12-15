@@ -234,7 +234,7 @@ Press `b` for the Bytes page. It lists the session billable and moved bytes, the
 
 ## The Transports page
 
-Page 5 draws the share of the window's traffic that each transport carried, in the shape of the client app's transport bar. It appears once the provider has answered with a transport block, and it stays out of the strip on a provider that predates the block.
+Page 5 draws the share of the window's traffic that each transport carried, in the shape of the client app's transport bar. It appears once the provider has answered with a transport block, and it stays out of the strip on a provider that predates the block. If a later reply has no transports block (for example after restarting onto an older build), the page clears its stored readings and falls back to its no-data state.
 
 ```
 last 60s
@@ -296,7 +296,7 @@ A provider that runs as a systemd user unit stops when the account logs out unle
 
 When lingering is off, a full width banner sits above the page tabs: `LINGERING IS OFF for <user>: the provider STOPS when you log out. [ click here or press L to fix ]`. It cannot be dismissed for the session, and it goes away by itself within a few seconds of a recheck that finds lingering on.
 
-A click on the banner or `L` opens a confirmation dialog that lists the exact command. `No` is selected, and Esc, `n` or Enter on No closes it without running anything. On Yes top tries `loginctl enable-linger <user>` as the current user first, which many systems allow for your own account. If that is refused, it runs the same command under sudo with the terminal given back to the shell, so the password prompt works. Top then reads lingering again and says what it found. A failure keeps the banner and shows the first line of the error with the command to run by hand.
+A click on the banner or `L` opens a confirmation dialog that lists the exact command. `No` is selected, and Esc, `n` or Enter on No closes it without running anything. On Yes top tries `loginctl enable-linger <user>` as the current user first, which many systems allow for your own account. If that is refused, it runs the same command under sudo with the terminal given back to the shell, so the password prompt works. If the terminal cannot suspend for sudo, top stops and shows the command to run in a root shell. Top then reads lingering again and says what it found. A failure keeps the banner and shows the first line of the error with the command to run by hand.
 
 ## Docker top
 
