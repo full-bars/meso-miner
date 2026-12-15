@@ -4,7 +4,7 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Fork Based On**: urnetwork/connect v3.23  
 **Repository**: github.com/full-bars/meso-miner  
-**Latest published release**: v2026.12.2-1114265350-meso (see [release notes](releases/v2026.12.2-1114265350-meso.md))
+**Latest published release**: v2026.12.11-1122111580-meso (see [release notes](releases/v2026.12.11-1122111580-meso.md))
 
 
 
@@ -4802,3 +4802,33 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Files changed**: `provider/bt_operators.go`, `provider/bt_operators_supervisor.go`, `provider/hotkey_wallet.go`.
 
 **How to Identify in New Upstream**: Search for `operatorListSigner` and `leftOut` in `provider/bt_operators.go` and `provider/hotkey_wallet.go`.
+
+## Memory Shed in Shadow Mode
+
+**Purpose**: Lower a running-proxy cap when the live heap stays at its limit and the host is short of memory, so a large pool stops driving the box into swap. The default mode only logs what it would do.
+
+**Files changed**: `provider/mem_shed.go` (new), `provider/control_socket.go`, `provider/oom_cap.go`.
+
+**Behavior**: After ten minutes at the limit, the shed lowers the cap by up to 5 percent every 5 minutes, never below 50 proxies and never more than 30 percent of the starting pool in a day. It stops for an hour when a step frees too little, freezes during a thrash escalation, and lets the pool regrow slowly once the host is calm. The cap expires after a day. `urnet-tools set mem-shed on` makes the cap bind through the same path as the OOM and thrash caps. Default is `shadow`.
+
+**How to Identify in New Upstream**: Search for `memShedDecide` and `memShedKey` in `provider/mem_shed.go`.
+
+## Per-Proxy Metrics Series Cap and Scrape Cache
+
+**Purpose**: Cut `/metrics` load on hosts with thousands of proxies, where every scrape exported tens of thousands of per-proxy lines and each scrape rendered it again.
+
+**Files changed**: `metrics_proxy_series.go` (new), `metrics_cache.go` (new), `metrics_prometheus.go`, `provider/control_socket.go`.
+
+**Behavior**: Only the top 200 earning proxies get their own series by default (`DefaultProxySeriesLimit`), and a proxy keeps its series once it is in. `urnet-tools set metrics-proxy-series <count|all>` changes the limit, and `0` exports none. Totals still count every proxy. A rendered scrape is reused for 15 seconds by default (`DefaultMetricsCacheSeconds`), concurrent scrapes share one render, and `urnet-tools set metrics-cache-seconds <0-3600>` changes the time, with `0` turning the cache off.
+
+**How to Identify in New Upstream**: Search for `DefaultProxySeriesLimit` and `DefaultMetricsCacheSeconds`.
+
+## Transport and Handshake Diagnostics
+
+**Purpose**: Show why a transport is slow, failing or waiting to retry, instead of only how much traffic it carried. The Transports page in `urnet-tools top` reads the provider's transport block.
+
+**Files changed**: `transport_observations.go` (new), `transport_mode_stats.go` (new), `provider/node_snapshot.go`, `internal/urnettools/top_transport_details.go` (new).
+
+**Behavior**: The snapshot reports per-transport attempts, failures, last error stage, retry wait, oldest session age, datagram RX drops and the effective H3 mode, plus an end-to-end handshake summary. Counters show a per-minute rate over the window, or the total since start before a second reading.
+
+**How to Identify in New Upstream**: Search for `hasTransportDetails` in `internal/urnettools/top_transport_details.go`.
