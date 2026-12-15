@@ -42,6 +42,7 @@ func TestJWTStorePrunedDiskEntriesStayPruned(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newClientJWTStore(p)
+	s.configured = map[string]struct{}{}
 	if err := s.Put("new", fresh); err != nil {
 		t.Fatal(err)
 	}
