@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Release assets include SHA256SUMS for offline signing. Update signature checks remain inactive until public keys are configured. During the warning stage, an attacker can delete the signature and force digest-only verification.
+
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 
 - The provider checks contract deadlines against measured platform time. Queue age still uses elapsed local time.
