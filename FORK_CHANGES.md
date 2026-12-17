@@ -4832,3 +4832,15 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Behavior**: The snapshot reports per-transport attempts, failures, last error stage, retry wait, oldest session age, datagram RX drops and the effective H3 mode, plus an end-to-end handshake summary. Counters show a per-minute rate over the window, or the total since start before a second reading.
 
 **How to Identify in New Upstream**: Search for `hasTransportDetails` in `internal/urnettools/top_transport_details.go`.
+
+---
+
+## urtop System page for host CPU and memory
+
+**Purpose**: An operator could see the provider's own CPU but not the host's load or its memory breakdown, so a busy host and a busy provider looked the same.
+
+**Files changed**: `internal/urnettools/top_page_system.go` (new), `internal/urnettools/top_host.go` (new), `internal/urnettools/top_pages.go`, `internal/urnettools/top_model.go`, `internal/urnettools/top_demo.go`, `provider/node_snapshot.go`, `provider/node_snapshot_host_linux.go` (new), `provider/node_snapshot_resources_linux.go`.
+
+**Behavior**: Page 8 shows host CPU across all logical cores, a memory breakdown (total, used, available, cached, free, buffers, swap) and the provider's CPU and RSS trends. The provider reads `/proc/stat` and `/proc/meminfo` through the existing one-second cache and sends them in the optional `resources.host` block. A provider without the block shows its process graphs and a note.
+
+**Status**: Shipped, pending the next tagged release.
