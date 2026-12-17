@@ -1,6 +1,20 @@
 ## [Unreleased]
 
+### Added
+
+- **The Overview graphs in `urnet-tools top` show upload and download on one filled graph.** Billable and total traffic each draw upload above the line and download below it, filled with a colour gradient, with the peaks labelled. A 1 hour or 24 hour zoom keeps the single graphs. The resources panel shows a resident memory trend beside the `rss` figure.
+
+- **The Bytes page in `urnet-tools top` shows the extender traffic per port with lifetime totals.** The provider now saves what each extender port relayed, split by IPv4 and IPv6, in `extender_bytes_tally.json` in its state directory, and keeps counting across restarts and updates. The page shows the total relayed, the rate now, one stacked IPv4 and IPv6 bar for all ports, and one row per port with a bar, its total, its rate, a 30 minute trend and its live connections. Press `e` on the page to switch between the lifetime count and the count since the provider started. Ports that have moved nothing yet keep their row. The IPv4 and IPv6 billable and moved sums at the top of the page are bars as well.
+
+- **`urnet-tools top` shows the provider's CPU load.** The provider reports the CPU time its process has used. The Resources panel shows the load as a percentage of one core, where 100% is one core, with a trend beside it. The same figure is exported as `urnet_cpu_seconds_total`. The row is absent on Windows and with a provider that does not send the figure.
+
+### Changed
+
+- **The extender port status words are shorter.** `bound, platform status unknown` is now `bound, not confirmed`, `bound, accepted by the platform` is now `bound, accepted`, and `bound, left out by the platform (probe failed)` is now `bound, probe failed`. The old words were cut off in a narrow `top` panel. A newer `urnet-tools top` still colours the older wording as a warning.
+
 ### Fixed
+
+- **The Remote, Billable and Total graphs in `urnet-tools top` no longer step backwards.** The graphs dated the newest sample with the local clock second, so a poll and a provider sample that fell on different sides of a second boundary shifted every sample by a second. They now date each sample from the provider's own sample count, which keeps every sample at one place on the time axis however the polls fall. The newest sample also eases in over half a second.
 
 - **A blocked extender port shows in the main health verdict and the status summary.** With the extender on and tcp 443 blocked for more than 15 minutes, the `Verdict` line ends with `Extender not listed: tcp 443 held by <process> for <time>.` The `Extender` row of `urnet-tools status` reads `unavailable: not listed, tcp 443 held by <process> for <time>`. The holder is named when the host tells it. There is no clause while the extender is off. The extender status reading gains `tcp_blocked_since_ms` and `tcp_holder`.
 
@@ -15,6 +29,7 @@
 ### Added
 
 - **The Transports page in `urnet-tools top` shows transport diagnostics.** The caption names the effective H3 mode. On a box wider than 78 columns, the table adds attempts, failures, last error, next retry, oldest session and datagram RX drop columns for each transport that reports them. Counters show a per-minute rate over the window, or the total since start before a second reading. A share under 1% shows `<1%`. The page ends with the end-to-end handshake counts since start: attempts, TLS outcomes, identity checks, PQE and non-PQE sessions, and the TLS curves.
+
 
 - **Heatmap dot motion and onset flashes in `urnet-tools top`.** Busy up cells breathe faster and deeper with traffic, while idle and non-up cells stay still. An up proxy flashes white for 350 ms on traffic onset or a three-bucket jump, with a two-second per-proxy cooldown and a frame strobe guard when more than a quarter of visible up cells would flash. The `m` menu adds `Dot motion` (`proxy.motion`: `off`, `flash`, `pulse`, default `pulse`). `mono` and `ASCII` use bold, dim and reverse. A shared 150 ms redraw ticker runs only when Sonar or active heatmap motion needs it.
 
@@ -31,6 +46,7 @@
 ### Changed
 
 - **The page 1 throughput graphs in `urnet-tools top` draw a mirrored trace on a cube-root scale.** A small rate stays visible beside a burst. The footer reads `Cube-root scale` and `◆ peak`, and on a time window it also gives the peak rate. The trace draws in every style, ASCII and block included. A tall graph adds axis labels between the top and the middle. The value scale rises at once when a burst needs it and comes down only after the peak has stayed low for 30 seconds, or for the window when that is shorter.
+
 
 - **Sonar shows a rotating radar with afterglow.** A capability scan shows its progress in a scan view and restores the chosen heatmap when it ends.
 
