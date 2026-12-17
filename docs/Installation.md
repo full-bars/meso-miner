@@ -184,6 +184,10 @@ When a newer `urnet-tools` is available, `urnet-tools update` installs it and re
 
 On Linux, the installer's restart confirmation reads the terminal even when the script is piped. Without a terminal, the installer does not restart the provider; it says to pass `-y` to approve the restart. OpenRC tree preparation must succeed before the service is installed. If a systemd restart fails, the installer attempts to restore the previous unit and binary.
 
+A binary that a package manager installed (apt, dnf, Homebrew, winget or Chocolatey) is never replaced by `urnet-tools update` or `urnet-tools self-update`. The package marks it with a `managed-by` file in `<prefix>/share/urnetwork-provider/`, whose first line is the update command, and `update` prints that command instead. Winget's portable installs are found by their package folder. An unattended run (the update timer, `-f`) prints the command and exits with success. A run at a terminal exits with an error so you see it.
+
+Two minutes after start and every six hours, the provider reads the release feed and writes a warning to its log when it runs an older release than the latest and nothing has installed it. Outside a container the warning waits until the release is more than eight days old, so the weekly update timer has time to run. It names `urnet-tools update`, or the package manager's command. Set `URNETWORK_NO_RELEASE_CHECK=1` to stop the provider from reading the feed.
+
 ## 🪟 Windows Installation
 
 Install via PowerShell (no admin required):

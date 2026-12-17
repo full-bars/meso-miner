@@ -94,6 +94,8 @@ ghcr.io/full-bars/meso-miner:latest
 
 The JWT is stored inside the container at `/root/.urnetwork/jwt`. Restarting the same container keeps that file. To keep it when replacing the container, mount the same persistent volume at `/root/.urnetwork`. Stable and nightly startup reuse a valid saved JWT ([e1a1c7ca1](https://github.com/full-bars/meso-miner/commit/e1a1c7ca1a3bee3bddbef1bfff9dde5e73573c41)).
 
+The provider also checks the mount table when it starts. It writes a framed warning to its log, with the commands that fix it, when `/root/.urnetwork` is in the container's own filesystem, on a tmpfs, or on an anonymous volume (the volume `docker run` makes when the image's `VOLUME` line has no `-v` behind it). A named volume or a bind mount passes the check.
+
 All examples below mount a config volume at `/root/.urnetwork`. With this volume in place, the startup script detects the existing JWT and skips authentication on later starts. Auth codes are only consumed once: on first run or after manually removing the config volume.
 
 > If you already run a provider, keep using its existing volume name instead of `urnetwork_data`. A different name creates a new empty volume and a new provider identity.
@@ -464,6 +466,9 @@ docker run -d \
 > The `urnetwork_data` volume is required when using Watchtower. Without it, Watchtower will pull a new image, recreate the container, and the auth code will be consumed again, which fails because auth codes are single-use. With the volume mounted, the existing JWT is reused.
 > 
 > **JWT Smart Refresh**: As of `v3.23.0-fix.17`, the container includes "smart refresh" logic. If the JWT stored in your volume expires, the provider will automatically detect this, delete the stale file, and attempt to re-authenticate using the `USER_AUTH` and `PASSWORD` environment variables if provided. This ensures your nodes stay online even if a JWT is revoked or corrupted during an update.
+
+> [!NOTE]
+> **Release warning**: A container never updates itself. Two minutes after start and every six hours, the provider reads the release feed and writes a warning to its log when a newer release is out, with the commands that pull the new image. With Watchtower the warning goes away at the next update. Set `URNETWORK_NO_RELEASE_CHECK=1` to stop the provider from reading the feed.
 
 > [!NOTE]
 > **Pelican Panel deployments**: When the image runs under a [Pelican panel](#-pelican-panel) with `PELICAN=yes`, the self-update scripts are disabled. The panel manages updates by re-pulling the published image. Runtime fetches are blocked to prevent silently replacing the audited fork binary mid-flight.
