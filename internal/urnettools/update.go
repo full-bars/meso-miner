@@ -415,7 +415,7 @@ func cmdUpdate(args []string, force, dryRun bool) error {
 		// deleted marker, so an up-to-date running process is skipped there
 		// too.
 		skip := false
-		if p.Version == cfg.Tag && !p.BinaryDeleted {
+		if sameReleaseVersion(p.Version, cfg.Tag) && !p.BinaryDeleted {
 			if p.PID > 0 {
 				if exe, err := runningImagePath(p.PID); err == nil {
 					_, isDeleted := strings.CutSuffix(exe, " (deleted)")
@@ -1055,7 +1055,7 @@ func triggerHotSwapWithSnapshot(p Provider, query func(Provider) (takeoverProof,
 // Wall clocks are never compared — a stepped clock must not turn a
 // landed takeover into a failure or a stale flag into a success.
 func takeoverProofConfirms(now, before takeoverProof, tag string) bool {
-	if !now.TookOverHotSwap || now.InstanceID == "" || now.BuildVersion != tag {
+	if !now.TookOverHotSwap || now.InstanceID == "" || !sameReleaseVersion(now.BuildVersion, tag) {
 		return false
 	}
 	if before.InstanceID != "" {
@@ -1141,7 +1141,7 @@ func verifyRestartLoopWithProof(p Provider, cfg updateConfig, hotSwapTriggered b
 			// A legacy snapshot proves nothing of the kind: there the reply says
 			// only what version string the socket sends, so the image evidence
 			// below, which checks the peer's pid, has to confirm.
-			if hotSwapTriggered && proofAnchor.InstanceID != "" && proofAnchor.BuildVersion != "" && proofAnchor.BuildVersion != cfg.Tag && proof.BuildVersion == cfg.Tag {
+			if hotSwapTriggered && proofAnchor.InstanceID != "" && proofAnchor.BuildVersion != "" && !sameReleaseVersion(proofAnchor.BuildVersion, cfg.Tag) && sameReleaseVersion(proof.BuildVersion, cfg.Tag) {
 				if proof.PID != 0 {
 					fmt.Printf("verified %s running %s (pid %d; legacy control socket reply from the downgraded successor)\n", providerLabel(p), cfg.Tag, proof.PID)
 				} else {
@@ -1252,7 +1252,7 @@ func verifyRestartLoopWithProof(p Provider, cfg updateConfig, hotSwapTriggered b
 						procVersion = verifyProviderVersionFn(procExe)
 					}
 					observation = fmt.Sprintf("pid %d's running image reported version %q", rp.PID, procVersion)
-					if procVersion == cfg.Tag && !suppressImageConfirm {
+					if sameReleaseVersion(procVersion, cfg.Tag) && !suppressImageConfirm {
 						// Report the image's real path, not the /proc
 						// handle the version was read through.
 						shown := procExe
@@ -1310,9 +1310,9 @@ func verifyRestartLoopWithProof(p Provider, cfg updateConfig, hotSwapTriggered b
 					if ok {
 						observation = fmt.Sprintf("pid %d's running image was unreadable; its control socket reported version %q", rp.PID, sockVersion)
 					}
-					socketProves := ok && sockVersion == cfg.Tag && landed
+					socketProves := ok && sameReleaseVersion(sockVersion, cfg.Tag) && landed
 					// A peer-checked running version outranks the installed file.
-					stampProves := !ok && startedAfterSwap && binaryStamp == cfg.Tag
+					stampProves := !ok && startedAfterSwap && sameReleaseVersion(binaryStamp, cfg.Tag)
 					if (socketProves || stampProves) && !suppressImageConfirm {
 						var why string
 						if socketProves {
