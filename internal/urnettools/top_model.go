@@ -175,7 +175,9 @@ type topModel struct {
 	sampleClock topSampleClock
 	// rssHist is the provider's resident memory, one reading per accepted
 	// snapshot, for the trend beside the rss figure
-	rssHist   []float64
+	rssHist []float64
+	// cpu is the provider's CPU load from the change in its CPU seconds
+	cpu       topCPU
 	downSince time.Time
 	nextRetry time.Time
 	lastErr   string
@@ -738,6 +740,9 @@ func (m *topModel) apply(gen int, snap *NodeSnapshot, err error) {
 		historyInterval = time.Duration(snap.Rate.HistoryIntervalSeconds * float64(time.Second))
 	}
 	m.sampleClock.observe(now, snap.Rate.HistorySeq, historyInterval)
+	if snap.Resources.CPUSeconds != nil {
+		m.cpu.observe(*snap.Resources.CPUSeconds, now)
+	}
 	if snap.Resources.RSSBytes != nil {
 		m.rssHist = append(m.rssHist, float64(*snap.Resources.RSSBytes))
 		if len(m.rssHist) > topRSSHistory {
@@ -875,6 +880,7 @@ func (m *topModel) noteChange(now time.Time, prev, cur *NodeSnapshot) {
 		// the new process counts its history samples from its own start
 		m.sampleClock.reset()
 		m.rssHist = nil
+		m.cpu.reset()
 		txt := restartEventText(cur)
 		if txt == "" {
 			txt = "restart"
@@ -1239,6 +1245,7 @@ func (m *topModel) selectProviderIndex(i int) topEffect {
 	m.winRing.reset()
 	m.sampleClock.reset()
 	m.rssHist = nil
+	m.cpu.reset()
 	m.peaks.reset()
 	for i := range m.winScaleB {
 		m.winScaleB[i].reset()
@@ -1260,6 +1267,7 @@ func (m *topModel) selectProviderIndex(i int) topEffect {
 	m.winRing.reset()
 	m.sampleClock.reset()
 	m.rssHist = nil
+	m.cpu.reset()
 	for i := range m.winScaleB {
 		m.winScaleB[i].reset()
 		m.winScaleT[i].reset()
