@@ -203,14 +203,14 @@ urnet-tools top --theme neon
 `urnet-tools top` groups its graph screens into pages. The strip under the header lists the pages the provider has data for and marks the one on screen:
 
 ```
-[1 Overview] [2 Remote] [3 Billable] [4 Total] [5 Transports] [6 IPv4 / IPv6] [7 Bytes] [8 System]
+[1 Overview] [2 Lanes] [3 Gauges] [4 Traffic] [5 Billable] [6 Total] [7 Transports] [8 IPv4 / IPv6] [9 Bytes] [0 Host]
 ```
 
 Press `]` or `[`, or `PageDown` and `PageUp`, to move between pages. A number key goes straight to a page, a click on a strip tab does the same, and `b` opens the Bytes page directly. The strip is on by default and `p` hides it or shows it again. A hidden strip gives its row back to the graphs. Page 1 keeps the dashboard that earlier versions drew.
 
 The throughput graphs on page 1 (Billable and Total, or one Throughput graph on a short screen) are mirrored, like the graphs in btop. An idle graph is a thin line on the middle row. A busy graph grows up and down from that row. The height grows with the cube root of the rate, so a small rate stays visible beside a burst. The footer under each graph reads `Cube-root scale`, followed by `◆ peak` (`^` in ASCII) and, on a time window when it fits, the peak rate. The axis shows the top value on the first and last row and zero on the middle row, and a graph of nine rows or more adds labels between them. The mirrored trace draws in every symbol style. The value scale rises at once when a burst needs it, and it comes down only after the peak has stayed low for 30 seconds, or for the window when that is shorter.
 
-Page 2 draws the mirrored transfer chart, with billable traffic above the center line and total traffic below it. Pages 3 and 4 draw billable and total traffic by direction, upload above the line and download below. Page 3 also draws the billable packet rate as a pink curve that scales on its own peak, so a packet rate and a byte rate each reach their own maximum. Page 5 draws the share of the last 60 seconds that each transport carried, with H1 and H1+ as separate segments. A page is left out of the strip when the provider reports nothing for it.
+The Traffic page (page 4) draws the mirrored transfer chart, with billable traffic above the center line and total traffic below it. Pages 5 and 6 draw billable and total traffic by direction, upload above the line and download below. Page 5 also draws the billable packet rate as a pink curve that scales on its own peak, so a packet rate and a byte rate each reach their own maximum. Page 5 draws the share of the last 60 seconds that each transport carried, with H1 and H1+ as separate segments. A page is left out of the strip when the provider reports nothing for it.
 
 The graphs show a fixed time scale of 10s, 1m, 5m or 15m and fill the plot from edge to edge whatever the terminal width. Press `w` for the next scale and `W` for the previous one. The choice is saved in `top.conf` as `graph.window`. A scale that is still collecting says how much it holds, for example `Billable, 15m (collecting 40s)`.
 
@@ -219,6 +219,18 @@ The Now panel keeps the highest live, one minute and five minute rate it has see
 `K` switches between mouse mode and keyboard mode, and the footer names the mode that is on. Keyboard mode leaves the terminal's own text selection alone. `--no-mouse` starts in keyboard mode. `c` copies the current screen, but only when a clipboard is available. It tries a local clipboard tool first (`wl-copy`, `xclip`, `xsel`, or the Windows clipboard under WSL), then the terminal's own clipboard through an OSC 52 escape sequence, and if neither works it saves the screen to a file. The message above the footer says which path ran, and `No clipboard here (…); saved N lines to …` means the copy went to the file only.
 
 The logo draws as a splash when top starts, as a dim watermark in a graph that has no data yet, and in the About window on `A`. Turn it off with `--no-logo`, `URNET_NO_LOGO=1` or `ui.logo = off` in the top settings file. The same switches keep the artwork out of the version output, the help pages, the full status view and the installer welcome.
+
+## Lanes page
+
+Lanes is page 2. It shows the billable traffic as OUT and BACK lanes. OUT is a request leaving the host for a website. BACK is the reply returning to the user. Green is paid traffic. Gold is traffic relayed by extender, bytes only. Per-carrier extender lanes and the CPU subsystem split sit below the lanes. A page that is too small for the lanes says `Lanes need more room`.
+
+## Gauges page
+
+Press the digit shown in the strip to open Gauges. The dials show billable traffic and host CPU busy. The extender bars show traffic relayed by extender, bytes only. The trip rows show H1 and H3 link RX and TX and counted socket RX and TX. Socket coverage is incomplete. Warning lamps mark stale data, incomplete coverage, high GC, active extender traffic, high CPU and low idle. The CPU subsystem split comes from the provider. A provider that cannot give it shows `Unavailable on this provider`.
+
+### The CPU window request
+
+The Lanes and Gauges pages ask the provider for its CPU split with the control socket request `cpu_window`. The provider samples a window of about five seconds with the Go CPU profiler and reuses the result for 15 seconds, so repeated requests cost nothing. The reply carries a `state` (`ok`, `warming`, `busy` or `unavailable`), the age of the sample in milliseconds, the sample count, the lost and truncated flags, and one row per class in tenths of a percent. The classes are `h3`, `h1`, `tls`, `proxy_dial`, `extender`, `contracts`, `gc`, `idle` and `other`. The rows add up to about 1000. The pages show `Collecting` for `warming` and `Profiler busy` for `busy`. An older provider answers with an unknown command error, and the pages show `Unavailable on this provider`.
 
 ## Rates and bytes in the Now panel
 
@@ -232,9 +244,9 @@ A `BYTES` block follows. Its `session` column shows the billable and moved bytes
 
 Press `b` for the Bytes page. It lists the session billable and moved bytes, the lifetime billable and moved bytes in full units, and then, under the caption `proxy counter sums, restored history included`, the IPv4 and IPv6 billable and moved sums that the proxy records report. The caption means each record's counters carry the history restored from the per-proxy store, so the sums are not live or session figures. The IPv4 and IPv6 billable and moved sums are drawn as one stacked bar each, green for IPv4 and blue for IPv6, with the total after the bar, and on a wide terminal the IPv4 and IPv6 byte counts with their whole-number shares. A missing lifetime figure shows `-`. When the provider records when the saved traffic totals began, a line under them says `lifetime moved since <date>`. Below that, when the extender is on, the page shows an `Extender` block. Its headline gives the total the extender relayed and the rate now. One stacked bar for all ports gives the overall IPv4 and IPv6 share. Then each carrier (`tcp-443`, `udp-443`, `udp-4053` and `udp-53`) has a row with a bar scaled to the busiest port and split into IPv4 and IPv6, its total, its rate now, a 30 minute trend and its live connections. Carriers that have moved nothing yet keep their row. The counts are the lifetime totals the provider saves across restarts, and the line under the headline says when the count began. Press `e` on this page to switch to what the extender relayed since the provider started. A provider that saves no lifetime totals is shown since it started. A short page keeps one row per carrier and drops the notes and the all-ports bar first. A terminal without color or braille uses `#` for IPv4 and `=` for IPv6, and the legend says so. The page appears only when the provider reports traffic. `moved` counts every byte on the provider's sockets, including traffic forwarded for other peers and control traffic, so it is expected to be larger than billable.
 
-## The System page
+## The Host page
 
-Press `8` to open System when the provider supplies CPU or memory readings.
+Press the digit shown in the strip to open Host when the provider supplies CPU or memory readings.
 On Linux the left side shows host CPU across all logical cores, scaled from 0% to 100%.
 The memory panel shows Total, Used, Available, Cached and Free, plus Buffers and Swap when reported.
 Used is Total minus Available. Available estimates the RAM that new work can use without swapping.
@@ -270,7 +282,7 @@ whodis pump   unused                                              0 B/s
 H1 connections: 25, of them 5 on the H1+ carrier (20%)
 ```
 
-The window is 60 seconds, the same window the Remote page draws. The page differences the newest transport counters against the newest reading a window back; a session shorter than a window uses the oldest reading it has, so the bar is live from the second poll and the caption names the span it covers.
+The window is 60 seconds, the same window the Traffic page draws. The page differences the newest transport counters against the newest reading a window back; a session shorter than a window uses the oldest reading it has, so the bar is live from the second poll and the caption names the span it covers.
 
 The caption also names the provider's effective H3 mode when the provider reports it, for example `H3 mode: on (beside H1 on the direct slot)`. The modes are `off`, `direct`, `on`, a count of proxies, `all` and `auto`.
 
@@ -286,14 +298,14 @@ The table repeats the window per kind, with the payload as a rate over the span,
 
 ## IPv4 and IPv6 traffic
 
-Page 6 splits billable traffic by IP version. It uses the same mirrored layout as the direction pages, with two curves in each half:
+The IPv4 / IPv6 page splits billable traffic by IP version. It uses the same mirrored layout as the direction pages, with two curves in each half:
 
 - IPv4 is drawn in the green the other pages use.
 - IPv6 is drawn in the URnetwork blue. The colorblind theme uses its accent, and a theme without colour tells the two apart by the `#` and `+` glyphs. A `*` marks a cell where the IPv4 and IPv6 curves overlap.
 
 Each half carries two series, so the legend, the corner averages and the peak label all name both figures, in the same order as the legend. The bold line under the box title is the window share, for example `IPv4 78%  IPv6 22%`. The two percentages are whole numbers and always add to 100, IPv6 taking the remainder. A window with no traffic reads `IPv4 0%  IPv6 0%  idle`.
 
-Press `s` on page 6 to switch between the combined view and a split view with one chart per family. In split view, IPv4 and IPv6 each get a title row and their own scale, so a small IPv6 flow fills its own chart height. The two charts stack vertically when the box is tall enough, move side by side on shorter wide screens, and fall back to the combined chart when the screen has too little room. The choice lasts for the current session only.
+Press `s` on the IPv4 / IPv6 page to switch between the combined view and a split view with one chart per family. In split view, IPv4 and IPv6 each get a title row and their own scale, so a small IPv6 flow fills its own chart height. The two charts stack vertically when the box is tall enough, move side by side on shorter wide screens, and fall back to the combined chart when the screen has too little room. The choice lasts for the current session only.
 
 The provider counts IPv6 traffic and derives IPv4 by subtraction, so both curves are real figures from the same second. The IPv6 counters start at zero on every provider start and are not persisted, so a provider that just restarted reads as IPv4 until new IPv6 traffic arrives.
 
