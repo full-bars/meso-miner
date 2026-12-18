@@ -219,6 +219,46 @@ truth.
 > yet, or a second provider of the same user. The provider log names the cause
 > (see [Control socket bind and retry](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md#control-socket-bind-and-retry)).
 
+## 🪜 Transports beyond H1, and the order they are tried
+
+Beyond the H1 transport, a node can reach the platform over **H3 (QUIC)**, then **H3 over DNS**, then the **DNS pump**. They are tried in that order, and each is only attempted while the one before it is not working:
+
+```
+H1  ->  H3  ->  H3 over DNS  ->  DNS pump
+```
+
+Plain H3 needs QUIC over UDP. H3 over DNS and the DNS pump carry QUIC datagrams in DNS messages. The fallback carriers wait behind a healthy H1 connection and drain after H1 recovers. With `urnet-tools set h3 on`, the direct identity runs plain H3 beside H1.
+
+Which identities may use them is the `h3` control key, and it is the only setting that changes this:
+
+```
+urnet-tools set h3 off         H1 only
+urnet-tools set h3 direct      the direct identity runs them as fallbacks (the default)
+urnet-tools set h3 on          as direct, plus H3 running beside H1 rather than only as a fallback
+urnet-tools set h3 auto        as direct, plus a memory-sized number of proxies (0 to 64)
+urnet-tools set h3 N           as direct, plus up to N ranked proxies within the ceiling
+urnet-tools set h3 max         as direct, plus ranked proxies up to the memory-based ceiling
+```
+
+The three proxy modes use the same memory ceiling and ranking. They give the direct identity the `direct` policy. See [H3 Auto](https://github.com/full-bars/meso-miner/wiki/H3-Auto).
+
+**Details by mode**
+
+- `off` means H1 only. It beats `URNETWORK_H3`.
+- `direct` runs H3, H3 over DNS and the DNS pump as automatic fallbacks on the direct identity. They are tried in that order and only while nothing better is connected. While H1 works they are idle and cost no socket.
+- `on` is `direct`, plus H3 running beside H1 on the direct identity. This is what `on` always meant.
+- `<N>` is `direct`, plus up to N proxies within the memory ceiling. Graded proxies come before ungraded ones, then the order is grade score and then decayed earnings. The set is sticky, so grade drift does not reconnect a working identity.
+- `all` is `direct`, plus as many ranked proxies as the memory ceiling allows.
+- `auto` is `direct`, plus a number of proxies chosen from memory pressure, from none up to 64. Capacity comes from the effective memory limit, which is cgroup aware. It allows one proxy per 64 MiB and none below a 2 GiB limit. The set widens by 4 proxies per 30 s pressure sample while memory is calm, holds in a hysteresis band, and sheds to 16 or to direct-only as memory pressure rises. It never turns on the beside-H1 auxiliary.
+
+**Proxy requirements.** A selected proxy needs a SOCKS5 UDP relay with verdict `ok`. This verifies that its UDP and TCP exits match. Carrier names resolve by HTTPS over SOCKS CONNECT through the same proxy. The resolver dials preset IP addresses for its DoH servers. An IP-literal carrier needs no DNS query. The host may resolve the proxy address itself when configured as a hostname. Use an IP literal for the proxy address to avoid that lookup.
+
+**Memory cost.** The effective memory limit allows one proxy slot per 64 MiB, up to 64. Limits below 2 GiB give zero proxy slots. Each admitted H3 transport claims a base budget with a 3 MiB floor when a memory target is set. DNS translation adds a 144 KiB reservation. Proxy H3 uses the slot's primary transport. The optional IPv6-pinned companion uses H1 only. Candidate races can need additional memory. The budget describes admission. Actual RSS depends on the active carrier and traffic. The DoH cache is created on the first name lookup and closes with the transport.
+
+**When a change takes effect.** A revoked UDP verdict, pressure shed, `h3 direct` or `h3 off` closes the affected proxy H3 endpoints immediately. A newly selected proxy that needs a wider transport set relaunches when it has no clients. Relaunches are spaced by 300 ms and busy proxies are retried every minute. The key is saved and applied at startup. Clearing it returns to `URNETWORK_H3` and the startup default.
+
+**Where it shows.** `[health]` shows `h3_up`, `h3_tx_share`, `h3_drops` and `h3_conn_fail`. They appear once H3 has been attempted. The `[proxy][udp]` lines show one line per proxy per change of answer. `/metrics` has `urnet_transport_frames_total{mode,dir}`, `urnet_transport_payload_bytes_total{mode,dir}`, `urnet_h3_up`, `urnet_h3_connect_attempts_total`, `urnet_h3_connects_total`, `urnet_h3_connect_failures_total` and `urnet_h3_drops_total`. `urnet_h3_proxy_refusals_total{reason}` counts `not_ok`, `no_factory` and `resolver_failed`. The `[h3]` mode log gives the selected and ready proxy counts. Socket bytes of a relayed proxy count into that identity's total traffic.
+
 ## 🎛️ Profile Selection
 
 | Profile | Docker Value | Best For | RAM |

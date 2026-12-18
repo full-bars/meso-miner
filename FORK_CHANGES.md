@@ -4841,6 +4841,42 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 **Files changed**: `internal/urnettools/top_page_system.go` (new), `internal/urnettools/top_host.go` (new), `internal/urnettools/top_pages.go`, `internal/urnettools/top_model.go`, `internal/urnettools/top_demo.go`, `provider/node_snapshot.go`, `provider/node_snapshot_host_linux.go` (new), `provider/node_snapshot_resources_linux.go`.
 
-**Behavior**: Page 8 shows host CPU across all logical cores, a memory breakdown (total, used, available, cached, free, buffers, swap) and the provider's CPU and RSS trends. The provider reads `/proc/stat` and `/proc/meminfo` through the existing one-second cache and sends them in the optional `resources.host` block. A provider without the block shows its process graphs and a note.
+**Behavior**: The Host page (the last page, key `0`) shows host CPU across all logical cores, a memory breakdown (total, used, available, cached, free, buffers, swap) and the provider's CPU and RSS trends. The provider reads `/proc/stat` and `/proc/meminfo` through the existing one-second cache and sends them in the optional `resources.host` block. A provider without the block shows its process graphs and a note.
 
 **Status**: Shipped, pending the next tagged release.
+
+---
+
+## urtop Lanes and Gauges Pages and the cpu_window Request
+
+**Purpose**: An operator could not see which way billable traffic ran, how much of it an extender relayed, or which part of the provider used the CPU. It helps every provider operator who reads `urnet-tools top`.
+
+**Files changed**: `internal/urnettools/top_page_flow.go`, `top_page_flow_carriers.go`, `top_page_flow_info.go`, `top_page_panel.go`, `top_pages.go`, `top_cpu.go` (all in `internal/urnettools/`), `provider/cpuwindow/` (new), `provider/control_socket.go`.
+
+**Behavior**: Lanes (page 2) draws OUT and BACK lanes of billable traffic, per-carrier extender lanes marked as relayed by extender (bytes only) and the CPU split. Gauges (page 3) draws dials, extender bars, H1 and H3 link and socket rows and warning lamps. The pages are renamed (Remote is Traffic, System is Host) and the number keys `1` to `9` and `0` follow the position in the strip. Both pages ask the provider for the `cpu_window` control request. The provider samples about five seconds of the Go CPU profiler, reuses the result for 15 seconds and reports tenths of a percent for `h3`, `h1`, `tls`, `proxy_dial`, `extender`, `contracts`, `gc`, `idle` and `other`. An older provider shows `Unavailable on this provider`.
+
+**How to Identify in New Upstream**: Search for `cpu_window` in `provider/control_socket.go` and for the `provider/cpuwindow` package.
+
+---
+
+## Extender Lifetime Byte Tally and the Bytes Page Extender Block
+
+**Purpose**: The provider saves what each extender port relayed, split by IPv4 and IPv6, so the count survives restarts and updates. It helps every operator who runs the extender role.
+
+**Files changed**: `provider/extender_bytes_tally.go` (new), `provider/extender_manager.go`, `provider/extender_status.go`, `internal/urnettools/top_page_bytes_extender.go` (new).
+
+**Behavior**: The provider writes `extender_bytes_tally.json` in its state directory. A counter that restarts counts on its own, and a corrupt file is moved aside to `.corrupt` and logged. The Bytes page shows the total relayed, the rate now, one stacked IPv4 and IPv6 bar for all ports, and one row per port. Key `e` switches between the lifetime count and the count since the provider started.
+
+**How to Identify in New Upstream**: Search for `extenderBytesTallyFileName` in `provider/extender_bytes_tally.go`.
+
+---
+
+## Ed25519 Public Key Checks and the urtop Sample Clock
+
+**Purpose**: Refuse small-order and non-canonical Ed25519 public keys from an untrusted party, and keep `urnet-tools top` rates and graphs steady when the wall clock steps. It helps every provider operator.
+
+**Files changed**: `protocol/ed25519_public_key.go` (new), `internal/urnettools/top_sample_clock.go` (new).
+
+**Behavior**: Extender records, transfer keys and the wire verifier call `CheckEd25519PublicKey` before they trust a key. The `top` sample clock dates each provider sample by the provider's own sample count, so the Traffic, Billable and Total graphs no longer shift by a second.
+
+**How to Identify in New Upstream**: Search for `CheckEd25519PublicKey` in `protocol/ed25519_public_key.go`.

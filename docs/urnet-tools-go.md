@@ -210,7 +210,7 @@ Press `]` or `[`, or `PageDown` and `PageUp`, to move between pages. A number ke
 
 The throughput graphs on page 1 (Billable and Total, or one Throughput graph on a short screen) are mirrored, like the graphs in btop. An idle graph is a thin line on the middle row. A busy graph grows up and down from that row. The height grows with the cube root of the rate, so a small rate stays visible beside a burst. The footer under each graph reads `Cube-root scale`, followed by `◆ peak` (`^` in ASCII) and, on a time window when it fits, the peak rate. The axis shows the top value on the first and last row and zero on the middle row, and a graph of nine rows or more adds labels between them. The mirrored trace draws in every symbol style. The value scale rises at once when a burst needs it, and it comes down only after the peak has stayed low for 30 seconds, or for the window when that is shorter.
 
-The Traffic page (page 4) draws the mirrored transfer chart, with billable traffic above the center line and total traffic below it. Pages 5 and 6 draw billable and total traffic by direction, upload above the line and download below. Page 5 also draws the billable packet rate as a pink curve that scales on its own peak, so a packet rate and a byte rate each reach their own maximum. Page 5 draws the share of the last 60 seconds that each transport carried, with H1 and H1+ as separate segments. A page is left out of the strip when the provider reports nothing for it.
+The Traffic page (page 4) draws the mirrored transfer chart, with billable traffic above the center line and total traffic below it. Pages 5 and 6 draw billable and total traffic by direction, upload above the line and download below. Page 5 also draws the billable packet rate as a pink curve that scales on its own peak, so a packet rate and a byte rate each reach their own maximum. The Transports page (page 7) draws the share of the last 60 seconds that each transport carried, with H1 and H1+ as separate segments. A page is left out of the strip when the provider reports nothing for it.
 
 The graphs show a fixed time scale of 10s, 1m, 5m or 15m and fill the plot from edge to edge whatever the terminal width. Press `w` for the next scale and `W` for the previous one. The choice is saved in `top.conf` as `graph.window`. A scale that is still collecting says how much it holds, for example `Billable, 15m (collecting 40s)`.
 
@@ -263,7 +263,7 @@ The Resources panel lists the figures the provider process reports: heap, open f
 
 ## The Transports page
 
-Page 5 draws the share of the window's traffic that each transport carried, in the shape of the client app's transport bar. It appears once the provider has answered with a transport block, and it stays out of the strip on a provider that predates the block. If a later reply has no transports block (for example after restarting onto an older build), the page clears its stored readings and falls back to its no-data state.
+The Transports page (page 7) draws the share of the window's traffic that each transport carried, in the shape of the client app's transport bar. It appears once the provider has answered with a transport block, and it stays out of the strip on a provider that predates the block. If a later reply has no transports block (for example after restarting onto an older build), the page clears its stored readings and falls back to its no-data state.
 
 ```
 last 60s
