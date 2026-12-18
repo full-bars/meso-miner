@@ -246,7 +246,7 @@ Press `b` for the Bytes page. It lists the session billable and moved bytes, the
 
 ## The Host page
 
-Press `8` to open System when the provider supplies CPU or memory readings.
+Press the digit shown in the strip to open Host when the provider supplies CPU or memory readings.
 On Linux the left side shows host CPU across all logical cores, scaled from 0% to 100%.
 The memory panel shows Total, Used, Available, Cached and Free, plus Buffers and Swap when reported.
 Used is Total minus Available. Available estimates the RAM that new work can use without swapping.
