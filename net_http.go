@@ -15,12 +15,14 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	// "golang.org/x/net/proxy"
 
@@ -112,7 +114,8 @@ func DefaultClientStrategySettings() *ClientStrategySettings {
 		EnableNormal:    true,
 		EnableResilient: true,
 
-		ParallelBlockSize: 4,
+		ParallelBlockSize:   4,
+		HttpMaxConnsPerHost: 2,
 
 		ExpandExtenderProfileCount: 8,
 		ExtenderNetworks:           []netip.Prefix{},
@@ -137,6 +140,9 @@ func DefaultClientStrategySettings() *ClientStrategySettings {
 
 type ClientStrategySettings struct {
 	Log Logger
+	// HttpMaxConnsPerHost limits concurrent HTTPS connections per dialer.
+	// A non-positive value leaves connections uncapped.
+	HttpMaxConnsPerHost int
 
 	// ExtenderDirectory is the directory of discovered extenders (E1). The
 	// strategy reads each extender dialer's path weight from it (E8). Nil
@@ -234,7 +240,8 @@ type ClientStrategy struct {
 	// the pooled connections and the internal DoH resolver, later calls do
 	// nothing. This matters when a transport owns a strategy that a shorter
 	// lived owner may also close.
-	closeOnce sync.Once
+	closeOnce             sync.Once
+	removeNetworkListener func()
 	// closed records that Close ran, so an owner can tell the strategy was
 	// released (PlatformTransportSettings.OwnClientStrategy).
 	closed atomic.Bool
@@ -480,7 +487,7 @@ func NewClientStrategy(ctx context.Context, settings *ClientStrategySettings) *C
 		}
 	}
 
-	return &ClientStrategy{
+	strategy := &ClientStrategy{
 		ctx:                 ctx,
 		log:                 loggerOrDefault(settings.Log),
 		settings:            settings,
@@ -490,7 +497,27 @@ func NewClientStrategy(ctx context.Context, settings *ClientStrategySettings) *C
 		resolvedExtenderIps: resolvedExtenderIps,
 		extenderIpSecrets:   map[netip.Addr]string{},
 	}
+	strategy.listenForNetworkChanges(ctx)
+	return strategy
+}
 
+// listenForNetworkChanges retires pools bound to the old network path.
+// The listener holds only a weak reference so it cannot retain a strategy.
+func (self *ClientStrategy) listenForNetworkChanges(ctx context.Context) {
+	ref := weak.Make(self)
+	remove := AddNetworkChangeListener(func() {
+		if strategy := ref.Value(); strategy != nil {
+			strategy.mutex.Lock()
+			defer strategy.mutex.Unlock()
+			for dialer := range strategy.dialers {
+				dialer.Close()
+			}
+		}
+	})
+	var once sync.Once
+	self.removeNetworkListener = func() { once.Do(remove) }
+	context.AfterFunc(ctx, self.removeNetworkListener)
+	runtime.AddCleanup(self, func(remove func()) { remove() }, self.removeNetworkListener)
 }
 
 func (self *ClientStrategy) SetCustomExtenders(extenderIpSecrets map[netip.Addr]string) {
@@ -1565,8 +1592,9 @@ type clientDialer struct {
 	connectSamples      int   // genuine connection establishments the EMA is built from
 	connectObservedAt   time.Time
 
-	httpClient      *http.Client
-	websocketDialer *websocket.Dialer
+	httpClient         *http.Client
+	plainHTTPTransport *http.Transport
+	websocketDialer    *websocket.Dialer
 
 	settings *ClientStrategySettings
 }
@@ -1653,6 +1681,7 @@ func (self *clientDialer) HttpClient() *http.Client {
 			httpDialTlsContext = self.dialTlsContext
 		}
 		transport := &http.Transport{
+			MaxConnsPerHost:       max(0, self.settings.HttpMaxConnsPerHost),
 			DialTLSContext:        httpDialTlsContext,
 			IdleConnTimeout:       self.settings.ConnectSettings.IdleConnTimeout,
 			TLSHandshakeTimeout:   self.settings.ConnectSettings.TlsTimeout,
@@ -1664,6 +1693,11 @@ func (self *clientDialer) HttpClient() *http.Client {
 			// (net_tls.go clientHttpNextProtos). Without it the transport
 			// would speak http/1.1 into an h2-negotiated connection.
 			ForceAttemptHTTP2: true,
+		}
+		if transport.MaxConnsPerHost > 0 {
+			self.plainHTTPTransport = transport.Clone()
+			self.plainHTTPTransport.MaxConnsPerHost = 0
+			transport.RegisterProtocol("http", self.plainHTTPTransport)
 		}
 		self.httpClient = &http.Client{
 			Transport: transport,
@@ -1950,6 +1984,10 @@ func (self *clientDialer) Close() {
 	if self.httpClient != nil {
 		self.httpClient.CloseIdleConnections()
 		self.httpClient = nil
+	}
+	if self.plainHTTPTransport != nil {
+		self.plainHTTPTransport.CloseIdleConnections()
+		self.plainHTTPTransport = nil
 	}
 }
 
