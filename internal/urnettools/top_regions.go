@@ -88,6 +88,36 @@ func (m *topModel) footerHints() []topFooterHint {
 	return hints
 }
 
+// footerHintsForWidth picks the hint list that fits the footer row. The blend
+// page style's six panel and style hints otherwise crowd out navigation, menu
+// and quit at 80 columns, so a narrow row keeps only the essential hints and
+// the drawn row and hit rectangles come from this same selection.
+func (m *topModel) footerHintsForWidth(width int) []topFooterHint {
+	hints := m.footerHints()
+	if !m.isBlendStyle() || !m.blendStyleAppliesToPage() {
+		return hints
+	}
+	avail := width - 2 - tui.StringWidth(m.modeMarker())
+	total := 0
+	for i, h := range hints {
+		if i > 0 {
+			total += 3
+		}
+		total += tui.StringWidth(h.label)
+	}
+	if total <= avail {
+		return hints
+	}
+	compact := make([]topFooterHint, 0, 4)
+	for _, h := range hints {
+		switch h.name {
+		case "footer:pages", "footer:mouse", "footer:menu", "footer:quit":
+			compact = append(compact, h)
+		}
+	}
+	return compact
+}
+
 // modeMarker names the mode the terminal is in, for the right end of the
 // footer row.
 func (m *topModel) modeMarker() string {
@@ -139,7 +169,7 @@ func (m *topModel) blendStyleAppliesToPage() bool {
 // footerPlaces places the footer hints and drops trailing hints that would
 // crowd out the mode marker at the right end of the row.
 func (m *topModel) footerPlaces(f tui.Rect) []footerHintPlace {
-	places := footerHintPlaces(f, m.footerHints())
+	places := footerHintPlaces(f, m.footerHintsForWidth(f.W))
 	if !m.isBlendStyle() {
 		return places
 	}
