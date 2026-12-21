@@ -84,8 +84,10 @@ func (m *topModel) drawDetails(b *tui.Buffer) {
 	in.Put(tui.Truncate(closeHint, in.Width(), m.theme.ASCII), 0, in.Height()-1, m.theme.Dim)
 }
 
-// drawNowPopup renders the full Now box inside a popup with every optional
-// section enabled when data is present.
+// drawNowPopup renders the Now box inside a popup with every optional section
+// enabled when data is present. The state reason and restart row are kept
+// first; optional sections yield rows, lowest priority first, until the content
+// fits the popup height.
 func (m *topModel) drawNowPopup(content *tui.Buffer) {
 	prevPeaks := m.showPeaks
 	prevFamily := m.showFamilyRates
@@ -106,15 +108,61 @@ func (m *topModel) drawNowPopup(content *tui.Buffer) {
 	m.showFamilyRates = m.hasTraffic() && haveFamily
 	m.showPeaks = m.hasTraffic() && m.peaks.watching()
 	if m.snap != nil && m.snap.UniqueClients != nil {
-		if content.Height() >= 20 {
-			m.uniqueClientRows = 2
-		} else {
-			m.uniqueClientRows = 1
-		}
+		m.uniqueClientRows = 2
 	} else {
 		m.uniqueClientRows = 0
 	}
+	for m.nowPopupRows(content.Width()) > content.Height() {
+		switch {
+		case m.showPeaks:
+			m.showPeaks = false
+		case m.uniqueClientRows > 1:
+			m.uniqueClientRows--
+		case m.showFamilyRates:
+			m.showFamilyRates = false
+		case m.uniqueClientRows > 0:
+			m.uniqueClientRows--
+		case m.hasTraffic() && !m.hideNowBytes:
+			m.hideNowBytes = true
+		default:
+			m.drawNow(content)
+			return
+		}
+	}
 	m.drawNow(content)
+}
+
+// nowPopupRows counts the rows drawNow paints with the current optional
+// toggles, including the wrapped state reason.
+func (m *topModel) nowPopupRows(width int) int {
+	s := m.snap
+	if s == nil {
+		return 1
+	}
+	rows := 3 // RATE header and two rate rows, or current, 1m and 5m
+	if s.Traffic != nil {
+		if m.showFamilyRates {
+			if _, _, _, _, have := m.familyRates(); have {
+				rows++
+			}
+		}
+		if !m.hideNowBytes {
+			rows += 5
+		}
+		if m.showPeaks {
+			rows += topPeakRows
+		}
+	}
+	rows++ // clients
+	if s.UniqueClients != nil {
+		rows += m.uniqueClientRows
+	}
+	rows += 2 // sessions and pressure
+	rows++    // restart row, always reserved
+	if _, text, ok := s.whyRow(); ok {
+		rows += len(wrapText(text, width, 2, m.theme.ASCII))
+	}
+	return rows
 }
 
 // drawExtenderPopup renders every row from extenderBoxRowsForHeight with

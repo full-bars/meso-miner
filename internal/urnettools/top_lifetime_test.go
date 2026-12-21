@@ -206,3 +206,40 @@ func TestTopFourResourceRowsFitAt80x24(t *testing.T) {
 		})
 	}
 }
+
+// The Now popup reserves rows for the state reason before optional rows. At
+// 80x20 the peaks block yields so a degraded node's reason stays visible; at a
+// tall size every section is still shown.
+func TestTopNowPopupKeepsStateReasonAtShortHeight(t *testing.T) {
+	clock := &fakeClock{t: topBase}
+	build := func() *topModel {
+		snap, lt := topFlowingWithFamily(t)
+		reason := "no route"
+		snap.State = "degraded"
+		snap.StateReason = &reason
+		snap.Traffic.LifetimeBillableBytes = u64ptr(300 << 30)
+		snap.Traffic.LifetimeTotalBytes = u64ptr(500 << 30)
+		snap.UniqueClients = &SnapshotUniqueClients{Lifetime: 134, Hour: 7, Day: 22}
+		m := newTestModel(tui.DefaultTheme(), topProviders(1), clock)
+		m.apply(0, snap, nil)
+		m.applyTraffic(0, lt, nil)
+		m.peaks.observeLive(topBase, 1e6, 2e6)
+		m.panel = "now"
+		return m
+	}
+	got, _ := showOnSim(t, build(), 80, 20)
+	for _, want := range []string{"no route", "lifetime", "uniq all", "family   v4"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("80x20 Now popup missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "peak/s") {
+		t.Errorf("80x20 Now popup drew peaks instead of reserving the reason:\n%s", got)
+	}
+	tall, _ := showOnSim(t, build(), 100, 30)
+	for _, want := range []string{"no route", "lifetime", "uniq all", "family   v4", "peak/s"} {
+		if !strings.Contains(tall, want) {
+			t.Errorf("100x30 Now popup missing %q:\n%s", want, tall)
+		}
+	}
+}
