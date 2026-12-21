@@ -60,6 +60,8 @@ func TestTopExtenderPort53Rows(t *testing.T) {
 		{"not requested", []ExtenderPort{{Name: "dns 53", Reason: "not_requested"}}, "not requested"},
 		{"disabled", []ExtenderPort{{Name: "dns 53", Disabled: true}}, "off by setting"},
 		{"newer reason from a newer provider", []ExtenderPort{{Name: "dns 53", Reason: "something_new"}}, "DOWN: bind failed, cause unknown"},
+		{"legacy port error only", []ExtenderPort{{Name: "dns 53", Error: "address already in use"}}, "DOWN: address already in use"},
+		{"reason wins over legacy error", []ExtenderPort{{Name: "dns 53", Reason: "address_in_use", Error: "old text"}}, "DOWN: address already in use"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := extenderRowMap(extenderBoxRows(ExtenderReading{
