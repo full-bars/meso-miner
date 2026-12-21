@@ -926,3 +926,43 @@ func TestTopBlendCombinedHistoryOffersDirectionPages(t *testing.T) {
 	}
 }
 
+// The blend footer keeps the compact hint list until the full list and the
+// right-aligned mode marker both fit. At 109 and 110 columns the old budget
+// picked the full list and then dropped q quit.
+func TestTopBlendFooterBudgetIncludesMarkerClearance(t *testing.T) {
+	for _, width := range []int{108, 109, 110} {
+		m, _ := newBlendTestModel(t, true)
+		m.mouse = true
+		m.selectPageID("overview")
+		b := tui.New(width, 24)
+		renderFresh(m, b)
+		lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		footer := lines[len(lines)-1]
+		for _, want := range []string{"[/] page", "m menu", "q quit"} {
+			if !strings.Contains(footer, want) {
+				t.Fatalf("%d-col blend footer missing %q: %q", width, want, footer)
+			}
+		}
+		if strings.Contains(footer, "N now") {
+			t.Fatalf("%d-col blend footer picked the full hint list: %q", width, footer)
+		}
+		for _, region := range []string{"footer:pages", "footer:menu", "footer:quit"} {
+			if regionByName(m.regions, region) == nil {
+				t.Fatalf("%d-col blend footer recorded no hit region %q", width, region)
+			}
+		}
+	}
+	m, _ := newBlendTestModel(t, true)
+	m.mouse = true
+	m.selectPageID("overview")
+	b := tui.New(111, 24)
+	renderFresh(m, b)
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	footer := lines[len(lines)-1]
+	for _, want := range []string{"N now", "[/] page", "m menu", "q quit"} {
+		if !strings.Contains(footer, want) {
+			t.Fatalf("111-col blend footer missing %q: %q", want, footer)
+		}
+	}
+}
+

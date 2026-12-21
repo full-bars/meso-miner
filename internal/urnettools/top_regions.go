@@ -97,7 +97,7 @@ func (m *topModel) footerHintsForWidth(width int) []topFooterHint {
 	if !m.isBlendStyle() || !m.blendStyleAppliesToPage() {
 		return hints
 	}
-	avail := width - 2 - tui.StringWidth(m.modeMarker())
+	avail := width - 4 - tui.StringWidth(m.modeMarker())
 	total := 0
 	for i, h := range hints {
 		if i > 0 {
