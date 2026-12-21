@@ -1349,7 +1349,16 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			}
 		case 'X':
 			if !m.overview && !m.help && !m.menu {
-				m.togglePanel("extender")
+				if m.isBlendStyle() {
+					m.togglePanel("extender")
+				} else if pageKeys {
+					m.proxyHeatmapLinked = !m.proxyHeatmapLinked
+					if m.proxyHeatmapLinked {
+						m.proxyLayerFetch = true
+					} else {
+						m.proxyLinkedState = linkedMapsState{}
+					}
+				}
 			}
 		case 'I':
 			if !m.overview && !m.help && !m.menu {
@@ -1385,7 +1394,7 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 					m.proxyLayerFetch = true
 				}
 			}
-		case 'x', 'X':
+		case 'x':
 			if pageKeys {
 				m.proxyHeatmapLinked = !m.proxyHeatmapLinked
 				if m.proxyHeatmapLinked {

@@ -198,7 +198,7 @@ func newBlendTestModel(t *testing.T, withV6 bool) (*topModel, *fakeClock) {
 	return m, clock
 }
 
-func bufferToANSI(b *tui.Buffer) string {
+func blendBufferToANSI(b *tui.Buffer) string {
 	var sb strings.Builder
 	for y := 0; y < b.Height(); y++ {
 		var prev tui.Style
@@ -271,7 +271,7 @@ func TestTopBlendGoldens(t *testing.T) {
 					t.Fatalf("mkdir ansi dir: %v", err)
 				}
 				p := filepath.Join(ansiDir, tc.name+".ansi")
-				if err := os.WriteFile(p, []byte(bufferToANSI(b)), 0o644); err != nil {
+				if err := os.WriteFile(p, []byte(blendBufferToANSI(b)), 0o644); err != nil {
 					t.Fatalf("write ansi dump: %v", err)
 				}
 			}
