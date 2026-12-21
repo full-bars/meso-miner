@@ -792,6 +792,28 @@ func TestBlendPeakAgeAdvancesWhenSnapshotStalls(t *testing.T) {
 	}
 }
 
+// A stalled provider's summary stats expire with their windows instead of
+// keeping old samples forever; the last-30s window expires separately.
+func TestBlendStatsExpireStalledSamples(t *testing.T) {
+	now := time.Unix(1_790_000_000, 0)
+	s := blendSeriesData{intervalSec: 1, histTotal: []float64{100, 0}, newest: now}
+	computeBlendStats(&s, 180, now)
+	if s.volTotal != 100 || s.mean != 50 || s.peak != 100 || s.last30Mean != 50 || s.last30Peak != 100 {
+		t.Fatalf("fresh stats = vol %v mean %v peak %v last30 %v/%v, want 100/50/100/50/100", s.volTotal, s.mean, s.peak, s.last30Mean, s.last30Peak)
+	}
+	computeBlendStats(&s, 180, now.Add(100*time.Second))
+	if s.volTotal != 100 || s.mean != 50 || s.peak != 100 {
+		t.Fatalf("stalled 3m stats = vol %v mean %v peak %v, want 100/50/100", s.volTotal, s.mean, s.peak)
+	}
+	if s.last30Mean != 0 || s.last30Peak != 0 {
+		t.Fatalf("stalled last-30s stats = %v/%v, want 0", s.last30Mean, s.last30Peak)
+	}
+	computeBlendStats(&s, 180, now.Add(181*time.Second))
+	if s.volTotal != 0 || s.mean != 0 || s.peak != 0 || s.p95 != 0 || s.last30Mean != 0 || s.last30Peak != 0 || s.peakAgeSec != 0 {
+		t.Fatalf("expired stats = %+v, want all zero", s)
+	}
+}
+
 // Blend graph buckets follow sample time, not the array's right edge: a
 // stalled provider's newest sample moves left as now advances and leaves the
 // unsampled interval empty.

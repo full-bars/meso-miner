@@ -46,6 +46,15 @@ func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
 	if s.intervalSec <= 0 {
 		s.intervalSec = 1
 	}
+	s.peak = 0
+	s.peakAgeSec = 0
+	s.mean = 0
+	s.last30Mean = 0
+	s.last30Peak = 0
+	s.p95 = 0
+	s.volTotal = 0
+	s.volV4 = 0
+	s.volV6 = 0
 	n := len(s.histTotal)
 	if n == 0 {
 		s.peak = max(s.nowTotal, 0)
@@ -55,15 +64,41 @@ func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
 	if winSamples < 1 {
 		winSamples = 1
 	}
-	start := max(0, n-winSamples)
-	win := s.histTotal[start:]
-
-	var sum, sum30, sumV4, sumV6 float64
 	n30 := int(math.Round(30.0 / s.intervalSec))
 	if n30 < 1 {
 		n30 = 1
 	}
+	start := max(0, n-winSamples)
+	interval := time.Duration(s.intervalSec * float64(time.Second))
+	// Expire samples that have left each window, as bucketBlendSeries does,
+	// so a stalled provider does not keep its old stats forever. The newest
+	// sample is dated from s.newest; a zero clock keeps the count-only window.
+	timed := !s.newest.IsZero() && !now.IsZero() && interval > 0
+	if timed {
+		windowStart := now.Add(-time.Duration(winSamples) * interval)
+		for start < n {
+			at := s.newest.Add(-time.Duration(n-1-start) * interval)
+			if !at.Before(windowStart) {
+				break
+			}
+			start++
+		}
+	}
+	win := s.histTotal[start:]
+
+	var sum, sum30, sumV4, sumV6 float64
 	start30 := max(0, len(win)-n30)
+	if timed {
+		window30Start := now.Add(-time.Duration(n30) * interval)
+		for start30 < len(win) {
+			idx := start + start30
+			at := s.newest.Add(-time.Duration(n-1-idx) * interval)
+			if !at.Before(window30Start) {
+				break
+			}
+			start30++
+		}
+	}
 
 	sorted := make([]float64, len(win))
 	peakIdx := len(win) - 1
