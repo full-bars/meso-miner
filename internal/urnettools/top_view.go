@@ -103,7 +103,11 @@ func (m *topModel) render(b *tui.Buffer) {
 	}
 	m.drawFrame(b)
 	if m.proxyPopup {
-		m.drawProxyPopup(b)
+		if m.proxyHeatmapLinked && len(m.proxyLinkedState.panes) > 0 {
+			m.drawLinkedProxyPopup(b)
+		} else {
+			m.drawProxyPopup(b)
+		}
 	}
 	if m.panel != "" {
 		m.drawDetails(b)
@@ -318,8 +322,12 @@ func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
 		m.drawRemote(box(remoteArea, "remote", "Traffic"))
 	}
 	proxiesTitle := "Proxies"
-	if _, _, gridOK := m.proxiesGridLayout(max(0, left[1].W-2), max(0, left[1].H-2)); m.proxyHeatmapIPv6 && gridOK {
-		proxiesTitle = "Proxies [IPv6]"
+	if _, _, gridOK := m.proxiesGridLayout(max(0, left[1].W-2), max(0, left[1].H-2)); gridOK {
+		if m.proxyHeatmapLinked {
+			proxiesTitle = "Proxies [Linked]"
+		} else if m.proxyHeatmapIPv6 {
+			proxiesTitle = "Proxies [IPv6]"
+		}
 	}
 	m.drawProxies(box(left[1], "proxies", proxiesTitle))
 	m.proxyPopupRect = tui.Rect{X: left[1].X + 1, Y: left[1].Y + 1, W: max(0, left[1].W-2), H: max(0, left[1].H-2)}
@@ -992,6 +1000,11 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 	// Grid mode: the provider feeds proxy_cells and the box is tall enough.
 	if gridH, extra, ok := m.proxiesGridLayout(b.Width(), b.Height()); ok {
 		m.heatmapVisible = true
+		scanRunning := m.snap != nil && m.snap.Proxies.Scan != nil && m.snap.Proxies.Scan.Running
+		if m.proxyHeatmapLinked && !scanRunning {
+			m.drawProxyLinkedMaps(b)
+			return
+		}
 		if extra == 0 {
 			m.drawProxyHeatmap(b)
 		} else if m.proxyHeatmapIPv6 {
@@ -1619,6 +1632,7 @@ var helpLines = []string{
 	"q, Esc, Ctrl-C   quit                    Tab, Shift-Tab   next or previous provider",
 	"]  [             next or previous page   1 - 9, 0         go to a page",
 	"h                toggle Proxies heatmap between health and IPv6",
+	"x                toggle three linked maps (health, IPv6, UDP; arrows move, Enter popup)",
 	"p                show or hide page tabs   t  cycle graph history: 10m, 1h, 24h",
 	"s                IPv4 / IPv6 page: switch between one combined chart and one chart per family",
 	"+  -             change refresh interval, down to 100ms",
@@ -1640,6 +1654,7 @@ var helpLines = []string{
 	"A bright dot fades after recent traffic. proxy.afterglow_seconds sets the time.",
 	"One dot is one proxy. A cell has upper and lower dots.",
 	"Groups show the worst state. Hover or click for addresses.",
+	"Linked maps (x): 1-9+ counts, steady cells. Shared location does not prove shared identity.",
 	"Mono/colorblind: health uses blocks (worst style); IPv6 uses 6 v ! . ? x symbols.",
 	"Colorblind uses bold and dim. Hover for each state.",
 	"Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols.",
