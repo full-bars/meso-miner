@@ -649,6 +649,11 @@ func TestTopBlendKeyHandlingAndPersistence(t *testing.T) {
 	if _, _, err := stripStyleFlag([]string{"--style"}); err == nil {
 		t.Fatalf("expected error for missing --style value")
 	}
+	for _, args := range [][]string{{"--style="}, {"--style", ""}} {
+		if _, _, err := stripStyleFlag(args); err == nil {
+			t.Fatalf("expected error for empty --style value in %v", args)
+		}
+	}
 }
 
 func TestTopBlendLeavesOtherPagesUnchanged(t *testing.T) {

@@ -34,6 +34,7 @@ func cmdTop(args []string) error {
 	// on a box with no provider. It is peeled off before the real parsers.
 	demo, args := stripDemoFlag(args)
 	var styleFlag string
+	styleSet := false
 	filteredArgs := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -44,8 +45,10 @@ func cmdTop(args []string) error {
 			}
 			i++
 			styleFlag = args[i]
+			styleSet = true
 		case strings.HasPrefix(a, "--style="):
 			styleFlag = strings.TrimPrefix(a, "--style=")
+			styleSet = true
 		default:
 			filteredArgs = append(filteredArgs, a)
 		}
@@ -137,7 +140,7 @@ func cmdTop(args []string) error {
 		}
 	}
 
-	if styleFlag != "" {
+	if styleSet {
 		if id, ok := topStyleByName(styleFlag); ok {
 			m.viewStyle = id
 		} else {
@@ -257,6 +260,7 @@ func parseTopFlags(args []string) (interval time.Duration, copyOnQuit, plain boo
 
 // stripStyleFlag pulls --style <name> or --style=<name> out of args.
 func stripStyleFlag(args []string) (style string, rest []string, err error) {
+	sawStyle := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -266,11 +270,16 @@ func stripStyleFlag(args []string) (style string, rest []string, err error) {
 			}
 			i++
 			style = args[i]
+			sawStyle = true
 		case strings.HasPrefix(a, "--style="):
 			style = strings.TrimPrefix(a, "--style=")
+			sawStyle = true
 		default:
 			rest = append(rest, a)
 		}
+	}
+	if sawStyle && style == "" {
+		return "", nil, errors.New("--style needs a value, for example --style blend")
 	}
 	return style, rest, nil
 }
