@@ -1402,3 +1402,85 @@ func TestIPv6ReviewMixedRulesetAndTransientNeedsConfirmation(t *testing.T) {
 		})
 	}
 }
+
+// A sweep job that waits in the worker queue before its check starts counts
+// that wait against the IPv4 proof lifetime and the IPv6 stage clock.
+func TestIPv6ReviewSweepQueueWaitCountsInDispatchTime(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	settingsA := &connect.ProxySettings{Network: "tcp", Address: "192.0.2.1:1080"}
+	settingsB := &connect.ProxySettings{Network: "tcp", Address: "192.0.2.2:1080"}
+	entryA := &proxyUDPCheckEntry{
+		result:      proxyUDPResult{Status: proxyUDPOK},
+		at:          now.Add(-proxyUDPOKTTL),
+		completedAt: now.Add(-proxyUDPOKTTL),
+		ipv6:        proxyIPv6Result{Status: proxyIPv6Yes, Source: "measured", At: now, Interval: 24 * time.Hour},
+	}
+	entryB := &proxyUDPCheckEntry{
+		result:      proxyUDPResult{Status: proxyUDPOK},
+		at:          now.Add(-(proxyIPv4UDPProofMaxAge - time.Second)),
+		completedAt: now.Add(-(proxyIPv4UDPProofMaxAge - time.Second)),
+	}
+	store := newIPv6EvidenceTestStore(t, settingsA, entryA)
+	store.entries[settingsB.Key()] = entryB
+	// One worker makes the second candidate wait in the job queue behind A.
+	store.slots = make(chan struct{}, 1)
+
+	aStarted := make(chan struct{})
+	releaseA := make(chan struct{})
+	store.probe = func(ctx context.Context, s *connect.ProxySettings) proxyUDPResult {
+		if s.Key() == settingsA.Key() {
+			close(aStarted)
+			<-releaseA
+			return proxyUDPResult{Status: proxyUDPOK, TCPExit: "2001:db8::1", TCPExitObserved: true}
+		}
+		t.Errorf("unexpected UDP probe for %s", s.Key())
+		return proxyUDPResult{Status: proxyUDPUnknown}
+	}
+	seenPresent := make(chan bool, 1)
+	seenBase := make(chan time.Time, 1)
+	store.ipv6Probe = func(ctx context.Context, s *connect.ProxySettings, prev proxyIPv6Result, at time.Time, _ proxyIPv6Dials) (proxyIPv6Result, bool) {
+		if s.Key() != settingsB.Key() {
+			return prev, false
+		}
+		_, present := ipv4UDPStatusFromContext(ctx)
+		base, _ := proxyIPv6StageBaseFrom(ctx, at)
+		seenPresent <- present
+		seenBase <- base
+		return prev.measured(at, proxyIPv6Yes, "unknown", "", ""), true
+	}
+
+	var clockNs atomic.Int64
+	clockNs.Store(now.UnixNano())
+	oldClock := ipv6DispatchNow
+	ipv6DispatchNow = func() time.Time { return time.Unix(0, clockNs.Load()).UTC() }
+	t.Cleanup(func() { ipv6DispatchNow = oldClock })
+	oldCompletion := ipv6CompletionTime
+	ipv6CompletionTime = func(now time.Time) time.Time { return now }
+	t.Cleanup(func() { ipv6CompletionTime = oldCompletion })
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runUDPProbeTick(context.Background(), store, []*connect.ProxySettings{settingsA, settingsB},
+			now, udpProbeRecheckWindow, udpProbeRecheckWindow, 0, true)
+	}()
+	select {
+	case <-aStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first sweep probe did not start")
+	}
+	// Two seconds pass while B waits for the worker; its proof expires.
+	clockNs.Store(now.Add(2 * time.Second).UnixNano())
+	close(releaseA)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sweep tick did not finish")
+	}
+	if <-seenPresent {
+		t.Fatal("an IPv4 proof that expired in the queue still reached the IPv6 probe as live proof")
+	}
+	if got := <-seenBase; !got.Equal(now.Add(2 * time.Second)) {
+		t.Fatalf("IPv6 stage base = %v, want %v including the queue wait", got, now.Add(2*time.Second))
+	}
+}

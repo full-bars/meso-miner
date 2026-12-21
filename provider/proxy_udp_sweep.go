@@ -204,6 +204,9 @@ func runUDPProbeTick(ctx context.Context, store *proxyUDPCheckStore, online []*c
 	if !enabled || pressure >= udpProbeSkipPressure || ctx.Err() != nil {
 		return
 	}
+	// Date this sweep from when it was called, before candidates wait in the
+	// job queue for a worker, so the IPv6 dispatch clock includes that wait.
+	ctx = withIPv6DispatchStart(ctx, ipv6DispatchNow())
 	if tick > 0 {
 		// A slow batch must not hold the reaper or grader past its own
 		// interval. An interrupted check is forgotten by the store.

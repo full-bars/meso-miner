@@ -438,6 +438,19 @@ var ipv6CompletionTime = func(now time.Time) time.Time { return time.Now() }
 // advance time while holding a slot without sleeping.
 var ipv6DispatchNow = time.Now
 
+// ipv6DispatchStartKey carries the clock reading taken when the sweep queued a
+// candidate, so the queue wait before the check starts counts toward dispatch.
+type ipv6DispatchStartKey struct{}
+
+func withIPv6DispatchStart(ctx context.Context, at time.Time) context.Context {
+	return context.WithValue(ctx, ipv6DispatchStartKey{}, at)
+}
+
+func ipv6DispatchStartFrom(ctx context.Context) (time.Time, bool) {
+	at, ok := ctx.Value(ipv6DispatchStartKey{}).(time.Time)
+	return at, ok && !at.IsZero()
+}
+
 // ipv6StageCompletedAt is the stamp base for a retry. It never lands before the
 // sweep's own time, so a pinned synthetic clock stays consistent with it.
 func ipv6StageCompletedAt(now time.Time) time.Time {
@@ -743,6 +756,11 @@ func proxyUDPLazyRecheckTTL(status proxyUDPStatus) time.Duration {
 
 func (self *proxyUDPCheckStore) Check(ctx context.Context, settings *connect.ProxySettings, now time.Time) proxyUDPResult {
 	key := settings.Key()
+	if ipv6SweepFromContext(ctx) {
+		if _, ok := ipv6DispatchStartFrom(ctx); !ok {
+			ctx = withIPv6DispatchStart(ctx, ipv6DispatchNow())
+		}
+	}
 	slots := self.slotsForCheck(ctx)
 	force := forceCheckFromContext(ctx)
 	// The reuse clock starts here, before any wait on an in-flight entry.done
@@ -957,9 +975,13 @@ func (self *proxyUDPCheckStore) refreshIPv6(ctx context.Context, settings *conne
 	slots := self.slotsForCheck(ctx)
 	force := forceCheckFromContext(ctx)
 	_, scan := scanStagesFromContext(ctx)
-	// Start the dispatch clock before waiting for an in-flight refresh or a
-	// worker slot, so the proof freshness check sees the time the probe starts.
-	waitStart := ipv6DispatchNow()
+	// Start the dispatch clock from the sweep queue time before waiting for an
+	// in-flight refresh or a worker slot, so the proof freshness check sees the
+	// time the probe starts.
+	waitStart, anchored := ipv6DispatchStartFrom(ctx)
+	if !anchored {
+		waitStart = ipv6DispatchNow()
+	}
 	var entry *proxyUDPCheckEntry
 	for {
 		self.mu.Lock()
