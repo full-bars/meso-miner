@@ -185,7 +185,7 @@ func unindexedHistoryShift(prev, cur []float64) (int, bool) {
 // unindexedSequencePeriodic reports whether seq repeats with some period
 // shorter than its length, so matching shifts are not unique.
 func unindexedSequencePeriodic(seq []float64) bool {
-	for p := 1; 2*p <= len(seq); p++ {
+	for p := 1; p < len(seq); p++ {
 		periodic := true
 		for i := 0; i+p < len(seq); i++ {
 			a, b := seq[i], seq[i+p]

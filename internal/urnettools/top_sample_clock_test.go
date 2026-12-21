@@ -494,6 +494,25 @@ func TestUnindexedPeriodicHistoryAdvancesNewest(t *testing.T) {
 	}
 }
 
+// A period longer than half the history is still periodic; it must not be
+// mistaken for an identifiable duplicate snapshot.
+func TestUnindexedPeriod3HistoryAdvancesNewest(t *testing.T) {
+	base := time.Unix(1_790_000_000, 0)
+	var c topSampleClock
+	hist := []float64{1, 2, 3, 1, 2}
+	c.observeUnindexed(base, hist, time.Second)
+	if !c.unindexedNewest.Equal(base) {
+		t.Fatalf("initial unindexed newest = %v, want %v", c.unindexedNewest, base)
+	}
+	for i := 1; i <= 3; i++ {
+		at := base.Add(time.Duration(3*i) * time.Second)
+		c.observeUnindexed(at, hist, time.Second)
+		if !c.unindexedNewest.Equal(at) {
+			t.Fatalf("poll %d unindexed newest = %v, want %v (period-3 history must not freeze)", i, c.unindexedNewest, at)
+		}
+	}
+}
+
 // An identifiable duplicate non-periodic snapshot still reports zero
 // progress, keeping the unindexed newest time where it was.
 func TestUnindexedDuplicateSnapshotKeepsZeroProgress(t *testing.T) {
