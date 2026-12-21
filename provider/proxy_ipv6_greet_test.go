@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 )
 
 // A proxy configured with a user name and an empty password still offers
@@ -13,10 +14,13 @@ import (
 func TestProxyIPv6GreetOffersEmptyPasswordForUser(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
-	defer server.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	client.SetDeadline(deadline)
+	server.SetDeadline(deadline)
 	done := make(chan error, 1)
 	go func() {
 		defer close(done)
+		defer server.Close()
 		greeting := make([]byte, 4)
 		if _, err := io.ReadFull(server, greeting); err != nil {
 			done <- err
