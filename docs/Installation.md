@@ -40,7 +40,7 @@ With that set the installer installs nothing: it reports the missing piece ("not
 
 ### 🔑 Post-Install Authentication
 
-After installation, source your terminal profile so the new commands are available in the terminal you installed from (new terminals, `ssh host urnet-tools ...`, cron and root find them without this step: the installer links `urnet-tools` and `urnetwork` into `~/.local/bin` and `/usr/local/bin` and writes the PATH block to `~/.bashrc`, `~/.profile` and `~/.zshenv`), and authenticate the provider. Then you can load your proxy list:
+After installation, source your terminal profile so the new commands are available in the terminal you installed from (new terminals, `ssh host urnet-tools ...`, cron and root find them without this step: the installer links `urnet-tools`, `urnetwork` and `provider` (unless a real `provider` file already exists) into `~/.local/bin` and `/usr/local/bin` and writes the PATH block to `~/.bashrc`, `~/.profile` and `~/.zshenv`), and authenticate the provider. All five OS installers expose `provider` on PATH alongside `urnetwork` so `provider <subcmd>` works after install without renaming the binary. Then you can load your proxy list:
 
 ```bash
 source ~/.bashrc
@@ -90,6 +90,7 @@ rm -rf ~/.urnetwork
 | Component | Location |
 |-----------|----------|
 | Provider binary | `~/.local/share/urnetwork-provider/bin/urnetwork` |
+| Provider command alias | `~/.local/share/urnetwork-provider/bin/provider` (relative symlink to `urnetwork`, unless a real `provider` file already exists) |
 | launchd plist | `~/Library/LaunchAgents/com.urnetwork.provider.plist` |
 | Logs | `~/Library/Logs/com.urnetwork.provider/stdout.log` + `stderr.log` |
 | State directory | `~/.urnetwork/` (same as Linux) |
@@ -197,6 +198,7 @@ irm https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scrip
 | Component | Location |
 |-----------|----------|
 | Provider binary | `%LOCALAPPDATA%\urnetwork\provider\urnetwork.exe` |
+| Provider command shim | `%LOCALAPPDATA%\urnetwork\provider\provider.cmd` (runs `urnetwork.exe`, unless a foreign `provider.exe` or `provider.cmd` already exists) |
 | Management tool | `urnet-tools` (Go binary, v3.23.0-fix.27.0+) |
 | State directory | `%USERPROFILE%\.urnetwork\` |
 | Startup (optional) | Task Scheduler logon task `urnetwork-autostart` |

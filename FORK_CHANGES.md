@@ -4,7 +4,17 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Fork Based On**: urnetwork/connect v3.23  
 **Repository**: github.com/full-bars/meso-miner  
-**Latest published release**: v2026.12.11-1122111580-meso (see [release notes](releases/v2026.12.11-1122111580-meso.md))
+**Latest published release**: v2026.12.21-1130309520-meso (see [release notes](releases/v2026.12.21-1130309520-meso.md))
+
+## `provider` command on PATH across all installers
+
+**Purpose**: Docs and release tarballs call the binary `provider`, while installer setups exposed only `urnetwork` on PATH.
+
+**Files changed**: `scripts/Provider_Install_Linux.sh`, `scripts/Provider_Install_Mac.sh`, `scripts/Provider_Install_FreeBSD.sh`, `scripts/Provider_Install_OpenBSD.sh`, `scripts/Provider_Install_Win32.ps1`, `scripts/Provider_Uninstall_Win32.ps1`, `internal/urnettools/tool_path_unix.go`, `scripts/test_provider_link_{mac,freebsd,openbsd}.sh`, `scripts/test_provider_install.sh`, `scripts/test_uninstall_windows_guard.py`.
+
+**Behavior**: Each installer exposes `provider` on PATH alongside `urnetwork` (a symlink on Unix, a `provider.cmd` shim on Windows) without replacing any existing real `provider` file, and uninstall removes only links or shims owned by the install.
+
+---
 
 
 

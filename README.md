@@ -14,7 +14,7 @@ meso-miner runs a URnetwork provider: a small program on your server or home com
 New to this? Three steps to run a provider, then one optional step to get paid on Bittensor:
 
 1. **Get an auth code** from [app.ur.network](https://app.ur.network), [ur.io](https://ur.io/), or the URnetwork mobile app.
-2. **Install** with the one-liner for your system (see [Install](#install) below), then run `urnetwork auth` and paste the code.
+2. **Install** with the one-liner for your system (see [Install](#install) below), then run `urnetwork auth` and paste the code. All installers also put `provider` on PATH alongside `urnetwork` (unless a real `provider` file already exists), so `provider` subcommands such as `provider fleet init` and `provider sn-status` work directly.
 3. **Check it works** with `urnet-tools status`.
 4. **Get paid on Bittensor (optional).** Sign one wallet message, once, from your own computer. Your nodes do not change. See the [Bittensor Quick Start](docs/Bittensor-Quick-Start.md).
 
