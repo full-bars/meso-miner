@@ -1342,7 +1342,13 @@ func (m *topModel) drawProxyPopup(b *tui.Buffer) {
 				lines = append(lines, info[4:7]...)
 				lines = append(lines, info[2]+"  "+info[3]+"  "+info[7])
 				lines = append(lines, info[8:]...)
-				exitCount = len(info[8:])
+				// The IPv6 UDP status line is not an exit detail, so a short
+				// popup can drop it before either exit address.
+				for _, line := range info[8:] {
+					if !strings.HasPrefix(line, "IPv6 UDP:") {
+						exitCount++
+					}
+				}
 			} else {
 				lines = append(lines, info[2:]...)
 			}
@@ -1376,7 +1382,14 @@ func (m *topModel) drawProxyPopup(b *tui.Buffer) {
 	// exit details and drop the middle fields that do not fit. A tall popup
 	// keeps the complete layout.
 	if inner := r.H - 2; exitCount > 0 && inner > 0 && len(lines) > inner {
-		lines = fitPopupLines(lines, inner, exitCount)
+		// Drop the IPv6 status lines before either exit address.
+		fitted := make([]string, 0, len(lines))
+		for _, line := range lines {
+			if !strings.HasPrefix(line, "IPv6 UDP:") {
+				fitted = append(fitted, line)
+			}
+		}
+		lines = fitPopupLines(fitted, inner, exitCount)
 	}
 	w := 0
 	for _, line := range lines {
