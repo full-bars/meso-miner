@@ -14,7 +14,8 @@ import (
 
 // probeCoverageOwnerFixture builds a deterministic model shaped like the
 // owner's ~4450-proxy production node: 4449 proxies (4213 up + 13 degraded =
-// 4226 online, 212 dead, 11 connecting) plus direct index 0; IPv6 103 yes, 29
+// 4226 online, 212 dead, 11 connecting) plus direct index 0, which the
+// provider snapshot counts in Up; IPv6 103 yes, 29
 // no, 4083 unknown, 11 not probed; IPv6 UDP 1 yes, 101 unknown, 1 without a
 // UDP6 record; UDP 3637 ok, 558 no UDP (540 no_relay + 18 mismatch), 30
 // unknown, 1 unchecked. The IPv6 breakdown sums to the 4226 online count,
@@ -26,7 +27,7 @@ func probeCoverageOwnerFixture(t *testing.T, th tui.Theme) *topModel {
 	m.colorDepth = tui.DepthTrue
 	snap := topFlowing(t)
 	snap.Proxies = SnapshotProxies{
-		Up:         4213,
+		Up:         4214,
 		Degraded:   13,
 		Connecting: 11,
 		Dead:       212,
@@ -675,12 +676,13 @@ func TestProbeCoverageTotalsFallbackWithParkedCells(t *testing.T) {
 	}
 
 	// Populated snapshot counters stay authoritative and still add parked
-	// cells when the provider omits the parked count.
-	snap.Proxies = SnapshotProxies{Up: 5}
+	// cells when the provider omits the parked count. The snapshot counts the
+	// direct slot's up state; the view removes it.
+	snap.Proxies = SnapshotProxies{Up: 6}
 	m.apply(0, snap, nil)
 	got = m.probeCoverageTotals()
-	if got.total != 6 || got.online != 5 || got.parked != 1 {
-		t.Fatalf("snapshot totals = %+v, want total=6 online=5 parked=1", got)
+	if got.total != 6 || got.online != 5 || got.parked != 1 || got.up != 5 {
+		t.Fatalf("snapshot totals = %+v, want total=6 online=5 up=5 parked=1", got)
 	}
 }
 
@@ -691,7 +693,7 @@ func TestProbeCoverageIPv6UDPEmptyIsNotProbed(t *testing.T) {
 	m := newTestModel(tui.DefaultTheme(), topProviders(1), clock)
 	m.colorDepth = tui.DepthTrue
 	snap := topFlowing(t)
-	snap.Proxies = SnapshotProxies{Up: 10}
+	snap.Proxies = SnapshotProxies{Up: 11}
 	m.apply(0, snap, nil)
 	cells := make([]proxyCell, 0, 11)
 	cells = append(cells, proxyCell{index: 0, state: connect.ProxyCellUp})
@@ -1063,6 +1065,53 @@ func TestDumpProbeCoverageANSI(t *testing.T) {
 		ansi := renderBufferTruecolorANSI(buf)
 		if err := os.WriteFile(filepath.Join(dir, tc.name), []byte(ansi), 0o644); err != nil {
 			t.Fatalf("write %s: %v", tc.name, err)
+		}
+	}
+}
+
+// The provider snapshot counters include the direct slot at index 0. The
+// coverage view removes it so one up proxy plus direct reads as one online
+// proxy, not two.
+func TestProbeCoverageExcludesDirectFromSnapshotCounts(t *testing.T) {
+	clock := &fakeClock{t: topBase}
+	m := newTestModel(tui.DefaultTheme(), topProviders(1), clock)
+	m.colorDepth = tui.DepthTrue
+	snap := topFlowing(t)
+	snap.Proxies = SnapshotProxies{
+		Up:   2,
+		UDP:  &SnapshotProxyUDP{OK: 1, Unchecked: 0},
+		IPv6: &SnapshotProxyIPv6{Yes: 1},
+	}
+	m.apply(0, snap, nil)
+	m.applyProxyCells(0, []proxyCell{
+		{index: 0, state: connect.ProxyCellUp},
+		{index: 1, state: connect.ProxyCellUp},
+	}, nil)
+	m.applyProxyCellDetail(0, map[int]ProxyCellDetail{
+		0: {Index: 0, State: connect.ProxyCellUp, UDP: "direct"},
+		1: {Index: 1, State: connect.ProxyCellUp, UDP: "ok", IPv6: "yes", IPv6UDP: "yes"},
+	}, nil)
+	m.setHeatmapView(heatmapViewProbeCoverage)
+
+	got := m.probeCoverageTotals()
+	if got.total != 1 || got.online != 1 || got.up != 1 {
+		t.Fatalf("coverage totals = %+v, want total=1 online=1 up=1", got)
+	}
+	b := tui.New(140, 20)
+	m.drawProbeCoverage(b, false)
+	out := b.String()
+	for _, want := range []string{
+		"1 proxies  1 online  0 dead  0 connecting",
+		"1 up  0 degraded",
+		"1 / 1  100%",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("coverage render missing %q:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"2 proxies", "2 online", "2 up"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("coverage render inflated by direct: found %q:\n%s", unwanted, out)
 		}
 	}
 }
