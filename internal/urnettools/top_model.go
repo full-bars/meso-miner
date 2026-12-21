@@ -319,6 +319,11 @@ type topModel struct {
 	windowScaleB    topScale
 	windowScaleT    topScale
 
+	// viewStyle selects the visual layout for page 1 and pages 4, 5, 6 (default
+	// split; blend selects the Scoreboard + Stacks layout).
+	viewStyle   topStyleID
+	panelScroll int
+
 	// rt is the runtime (Internals) panel's state.
 	rt topRuntime
 
@@ -1137,6 +1142,7 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 					m.rt.showing = false
 				}
 				m.panel = ""
+				m.panelScroll = 0
 				return topNone
 			}
 			// Esc backs out of the help overlay first; it quits only from the
@@ -1147,6 +1153,16 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			}
 			m.quit = true
 			return topQuit
+		case tcellui.KeyUp:
+			if m.panel != "" {
+				m.scrollPopup(-1)
+				return topNone
+			}
+		case tcellui.KeyDown:
+			if m.panel != "" {
+				m.scrollPopup(1)
+				return topNone
+			}
 		case tcellui.KeyTab:
 			return m.selectProvider(1)
 		case tcellui.KeyBacktab:
@@ -1175,12 +1191,6 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			}
 			m.drag, m.lastPress = nil, topPress{}
 			m.about, m.help = true, false
-		case 'S':
-			// The scan keeps a key of its own so the family page can start
-			// one too.
-			if !m.overview && !m.help && !m.menu && m.panel == "" && m.drag == nil {
-				m.triggerProxyScan()
-			}
 		case 'm':
 			m.openMenu()
 		case 'K':
@@ -1279,6 +1289,37 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			// family.
 			if pageKeys && m.selectedPage().id == familyPageID {
 				m.familySplit = !m.familySplit
+			}
+		case 'V':
+			if !m.overview && !m.help && !m.menu && m.drag == nil {
+				m.cycleStyle(1)
+				m.saveSettings()
+			}
+		case 'N':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("now")
+			}
+		case 'X':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("extender")
+			}
+		case 'I':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("internals")
+			}
+		case 'E':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("events")
+			}
+		case 'S':
+			if !m.overview && !m.help && !m.menu && m.drag == nil {
+				if m.isBlendStyle() || m.panel == "resources" {
+					m.togglePanel("resources")
+				} else if m.panel == "" {
+					// The scan keeps a key of its own so the family page can start
+					// one too.
+					m.triggerProxyScan()
+				}
 			}
 		case ']':
 			if pageKeys {
