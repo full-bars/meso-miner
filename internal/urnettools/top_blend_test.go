@@ -876,3 +876,53 @@ func TestTopBlendFooterKeepsEssentialHintsAt80(t *testing.T) {
 		t.Fatalf("80-col blend footer kept panel hints ahead of essentials: %q", footer)
 	}
 }
+
+// In blend style a provider with only combined history still offers the
+// Billable and Total pages, which draw the combined bands, while split style
+// keeps them hidden.
+func TestTopBlendCombinedHistoryOffersDirectionPages(t *testing.T) {
+	clock := &fakeClock{t: topBase}
+	m := newTestModel(tui.DefaultTheme(), topProviders(1), clock)
+	snap := topFlowing(t)
+	snap.Traffic.Directions = nil
+	m.apply(0, snap, nil)
+	if m.billablePageAvailable(tui.Rect{}) || m.totalPageAvailable(tui.Rect{}) {
+		t.Fatal("split style offered direction pages without the direction block")
+	}
+	m.viewStyle = topStyleBlend
+	if !m.billablePageAvailable(tui.Rect{}) || !m.totalPageAvailable(tui.Rect{}) {
+		t.Fatal("blend style hid combined Billable or Total pages")
+	}
+	pages, _ := m.pageStrip(m.pageArea())
+	hasBillable, hasTotal := false, false
+	for _, idx := range pages {
+		switch idx {
+		case pageByID("billable"):
+			hasBillable = true
+		case pageByID("total"):
+			hasTotal = true
+		}
+	}
+	if !hasBillable || !hasTotal {
+		t.Fatalf("blend page strip = %v, want Billable and Total", pages)
+	}
+	for _, tc := range []struct{ id, want string }{
+		{"billable", "COMBINED BILLABLE"},
+		{"total", "COMBINED TOTAL"},
+	} {
+		m.page = pageByID(tc.id)
+		b := tui.New(140, 40)
+		renderFresh(m, b)
+		if got := b.String(); !strings.Contains(got, tc.want) {
+			t.Fatalf("blend page %s missing %q:\n%s", tc.id, tc.want, got)
+		}
+	}
+	// Without TotalHistoryBps only the page whose combined history exists is
+	// offered.
+	snap.Traffic.TotalHistoryBps = nil
+	m.apply(0, snap, nil)
+	if !m.billablePageAvailable(tui.Rect{}) || m.totalPageAvailable(tui.Rect{}) {
+		t.Fatal("blend Total page offered without total history")
+	}
+}
+
