@@ -1678,15 +1678,16 @@ var helpLines = []string{
 }
 
 // helpText is the key reference the ? overlay shows, less the copy line when
-// this view has no clipboard to copy to.
+// this view has no clipboard to copy to. In blend style S opens the Resources
+// popup, so the capability scan is named through the menu instead.
 func (m *topModel) helpText() []string {
-	if m.clip != nil {
-		return helpLines
-	}
 	out := make([]string, 0, len(helpLines))
 	for _, l := range helpLines {
-		if strings.HasPrefix(l, "c ") {
+		if strings.HasPrefix(l, "c ") && m.clip == nil {
 			continue
+		}
+		if strings.HasPrefix(l, "S ") && m.isBlendStyle() {
+			l = "S                toggle the Resources popup (capability scan: m menu)"
 		}
 		out = append(out, l)
 	}
