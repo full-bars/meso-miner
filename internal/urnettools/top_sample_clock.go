@@ -186,6 +186,11 @@ func unindexedHistoryShift(prev, cur []float64) (int, bool) {
 // shorter than its length, so matching shifts are not unique.
 func unindexedSequencePeriodic(seq []float64) bool {
 	for p := 1; p < len(seq); p++ {
+		// Require a meaningful overlap: a short prefix/tail match with a long
+		// uncompared middle is not evidence of a repeating pattern.
+		if len(seq)-p < (p+1)/2 {
+			continue
+		}
 		periodic := true
 		for i := 0; i+p < len(seq); i++ {
 			a, b := seq[i], seq[i+p]
