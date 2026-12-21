@@ -966,3 +966,37 @@ func TestTopBlendFooterBudgetIncludesMarkerClearance(t *testing.T) {
 	}
 }
 
+// The flow page is outside the blend scope. In blend style at 80 columns with
+// mouse mode and two providers it keeps the same footer hints as split style,
+// including the clickable K keyboard mode hint.
+func TestTopBlendFooterLeavesNonBlendPageUnchanged(t *testing.T) {
+	render := func(blend bool) (string, *topModel) {
+		clock := &fakeClock{t: topBase}
+		m := newTestModel(tui.DefaultTheme(), topProviders(2), clock)
+		m.apply(0, blendTestSnapshot(true), nil)
+		m.mouse = true
+		if blend {
+			m.viewStyle = topStyleBlend
+		}
+		m.page = pageByID("flow")
+		b := tui.New(80, 24)
+		renderFresh(m, b)
+		lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		return lines[len(lines)-1], m
+	}
+	split, _ := render(false)
+	blend, blendModel := render(true)
+	if split != blend {
+		t.Fatalf("flow footer changed with style:\n split %q\n blend %q", split, blend)
+	}
+	if !strings.Contains(blend, topModeHintMouse) {
+		t.Fatalf("80-col flow footer lost %q: %q", topModeHintMouse, blend)
+	}
+	if strings.HasSuffix(strings.TrimRight(blend, " "), topModeLabelMouse) {
+		t.Fatalf("80-col flow footer drew the mouse marker: %q", blend)
+	}
+	if regionByName(blendModel.regions, "footer:mode") == nil {
+		t.Fatalf("80-col flow footer lost the clickable mode hint region")
+	}
+}
+
