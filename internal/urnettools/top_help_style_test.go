@@ -16,8 +16,8 @@ func TestTopCobraHelpLabelsBlendPopupKeys(t *testing.T) {
 		}
 	})
 	for _, want := range []string{
-		"blend style: toggle Now, Extender, Internals, Events, Resources popups",
-		"split style: start a UDP and IPv6 capability scan on the selected provider",
+		"blend popups: Now, Extender, Internals, Events, Resources",
+		"split style: UDP and IPv6 capability scan",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("top --help missing %q:\n%s", want, out)
