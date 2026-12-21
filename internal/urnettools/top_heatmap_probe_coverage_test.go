@@ -15,12 +15,10 @@ import (
 // probeCoverageOwnerFixture builds a deterministic model shaped like the
 // owner's ~4450-proxy production node: 4449 proxies (4213 up + 13 degraded =
 // 4226 online, 212 dead, 11 connecting) plus direct index 0; IPv6 103 yes, 29
-// no, 4084 unknown, 11 not probed; IPv6 UDP 1 yes, 101 unknown, 1 without a
+// no, 4083 unknown, 11 not probed; IPv6 UDP 1 yes, 101 unknown, 1 without a
 // UDP6 record; UDP 3637 ok, 558 no UDP (540 no_relay + 18 mismatch), 30
-// unknown, 1 unchecked. The IPv6 breakdown intentionally sums to 4227 against
-// the 4226 online count, mirroring the owner snapshot's one-off mismatch: the
-// decided percentage divides by online while each bar normalises by its own
-// totals, so the view is exercised against slightly inconsistent summaries.
+// unknown, 1 unchecked. The IPv6 breakdown sums to the 4226 online count,
+// matching the cells and the UDP buckets.
 func probeCoverageOwnerFixture(t *testing.T, th tui.Theme) *topModel {
 	t.Helper()
 	clock := &fakeClock{t: topBase}
@@ -42,7 +40,7 @@ func probeCoverageOwnerFixture(t *testing.T, th tui.Theme) *topModel {
 		IPv6: &SnapshotProxyIPv6{
 			Yes:        103,
 			No:         29,
-			Unknown:    4084,
+			Unknown:    4083,
 			NotProbed:  11,
 			UDPYes:     1,
 			UDPNo:      0,
@@ -174,7 +172,7 @@ func TestProbeCoverageGolden140x40(t *testing.T) {
 		"4,213 up  13 degraded  0 parked  direct excluded",
 		"IPv6 decided",
 		"132 / 4,226  3.12%",
-		"103 yes  29 no  4,084 unknown  11 not probed",
+		"103 yes  29 no  4,083 unknown  11 not probed",
 		"UDP decided",
 		"4,195 / 4,226  99.27%",
 		"3,637 ok  558 no UDP  30 unknown  1 unchecked",
@@ -205,7 +203,7 @@ func TestProbeCoverageGolden80x24(t *testing.T) {
 		"4,449 proxies  4,226 online  212 dead  11 conn",
 		"IPv6 decided",
 		"132 / 4,226  3.12%",
-		"103 yes  29 no  4,084 unknown  11 not probed",
+		"103 yes  29 no  4,083 unknown  11 not probed",
 		"UDP decided",
 		"4,195 / 4,226  99.27%",
 		"3,637 ok  558 no UDP  30 unknown  1 unchecked",
@@ -256,7 +254,7 @@ func TestFormatProbePctEdgeCases(t *testing.T) {
 func TestFormatCountGroupsThousands(t *testing.T) {
 	cases := map[int]string{
 		0: "0", 7: "7", 999: "999", 1000: "1,000", 4226: "4,226",
-		4449: "4,449", 4084: "4,084", 1234567: "1,234,567", -100: "-100",
+		4449: "4,449", 4083: "4,083", 1234567: "1,234,567", -100: "-100",
 	}
 	for n, want := range cases {
 		if got := formatCount(n); got != want {
@@ -293,7 +291,7 @@ func TestAllocateCoverageCellsEdgeCases(t *testing.T) {
 	if got[0] < 1 || sum(got) != 10 {
 		t.Errorf("tiny category = %v, want non-zero sum 10", got)
 	}
-	got = allocateCoverageCells([]int{103, 29, 4084, 11}, 48)
+	got = allocateCoverageCells([]int{103, 29, 4083, 11}, 48)
 	if sum(got) != 48 {
 		t.Fatalf("owner IPv6 split at 48 = %v, sum %d, want 48", got, sum(got))
 	}
