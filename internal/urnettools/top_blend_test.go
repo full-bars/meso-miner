@@ -1000,3 +1000,86 @@ func TestTopBlendFooterLeavesNonBlendPageUnchanged(t *testing.T) {
 	}
 }
 
+// The live rate peak is dated at the snapshot sample clock: when the snapshot
+// stalls past the window it cannot restore an expired peak, while a live rate
+// inside the window keeps its peak and reports its age.
+func TestBlendNowTotalPeakExpiresWithSnapshotClock(t *testing.T) {
+	now := time.Unix(1_790_000_000, 0)
+	s := blendSeriesData{intervalSec: 1, nowTotal: 50, histTotal: []float64{100, 50}, newest: now}
+	computeBlendStats(&s, 180, now.Add(181*time.Second))
+	if s.peak != 0 || s.peakAgeSec != 0 {
+		t.Fatalf("expired nowTotal peak = %v age %d, want 0/0", s.peak, s.peakAgeSec)
+	}
+	fresh := blendSeriesData{intervalSec: 1, nowTotal: 50, histTotal: []float64{1, 2}, newest: now}
+	computeBlendStats(&fresh, 180, now)
+	if fresh.peak != 50 || fresh.peakAgeSec != 0 {
+		t.Fatalf("fresh nowTotal peak = %v age %d, want 50/0", fresh.peak, fresh.peakAgeSec)
+	}
+	aged := blendSeriesData{intervalSec: 1, nowTotal: 50, histTotal: []float64{1, 2}, newest: now.Add(-30 * time.Second)}
+	computeBlendStats(&aged, 180, now)
+	if aged.peak != 50 || aged.peakAgeSec != 30 {
+		t.Fatalf("eligible nowTotal peak = %v age %d, want 50/30", aged.peak, aged.peakAgeSec)
+	}
+	noHist := blendSeriesData{intervalSec: 1, nowTotal: 50, newest: now}
+	computeBlendStats(&noHist, 180, now.Add(181*time.Second))
+	if noHist.peak != 0 || noHist.peakAgeSec != 0 {
+		t.Fatalf("expired no-history nowTotal peak = %v age %d, want 0/0", noHist.peak, noHist.peakAgeSec)
+	}
+}
+
+// The stale live rate peak expires in both directional and combined blend
+// series, while a fresh rate still contributes its peak.
+func TestBlendSeriesNowTotalPeakUsesSnapshotClock(t *testing.T) {
+	now := time.Unix(1_790_000_000, 0)
+	for _, tc := range []struct {
+		name       string
+		directions bool
+	}{
+		{"directional", true},
+		{"combined", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := &fakeClock{t: now}
+			m := newTestModel(tui.DefaultTheme(), topProviders(1), clock)
+			snap := topFlowing(t)
+			snap.Rate.NowBps = 50
+			snap.Rate.HistoryBps = []float64{100, 50}
+			snap.Traffic.TotalNowBps = 50
+			snap.Traffic.TotalHistoryBps = []float64{100, 50}
+			if tc.directions {
+				dir := func(v float64) SnapshotTrafficDirection {
+					return SnapshotTrafficDirection{NowBps: v, HistoryBps: []float64{100, 50}}
+				}
+				snap.Traffic.Directions = &SnapshotTrafficDirections{
+					BillableRx: dir(50), BillableTx: dir(50),
+					TotalRx: dir(50), TotalTx: dir(50),
+				}
+			} else {
+				snap.Traffic.Directions = nil
+			}
+			m.apply(0, snap, nil)
+			series, _, combined := m.blendSeriesSet()
+			if combined != !tc.directions {
+				t.Fatalf("combined = %v, want %v", combined, !tc.directions)
+			}
+			active := 4
+			if combined {
+				active = 2
+			}
+			for i := 0; i < active; i++ {
+				if series[i].peak != 100 || series[i].peakAgeSec != 1 {
+					t.Fatalf("%s series %d fresh peak = %v age %d, want 100/1",
+						tc.name, i, series[i].peak, series[i].peakAgeSec)
+				}
+			}
+			clock.Advance(181 * time.Second)
+			series, _, _ = m.blendSeriesSet()
+			for i := 0; i < active; i++ {
+				if series[i].peak != 0 || series[i].peakAgeSec != 0 {
+					t.Fatalf("%s series %d expired peak = %v age %d, want 0/0",
+						tc.name, i, series[i].peak, series[i].peakAgeSec)
+				}
+			}
+		})
+	}
+}

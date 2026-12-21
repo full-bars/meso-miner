@@ -56,10 +56,6 @@ func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
 	s.volV4 = 0
 	s.volV6 = 0
 	n := len(s.histTotal)
-	if n == 0 {
-		s.peak = max(s.nowTotal, 0)
-		return
-	}
 	winSamples := int(math.Round(float64(windowSec) / s.intervalSec))
 	if winSamples < 1 {
 		winSamples = 1
@@ -74,6 +70,29 @@ func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
 	// so a stalled provider does not keep its old stats forever. The newest
 	// sample is dated from s.newest; a zero clock keeps the count-only window.
 	timed := !s.newest.IsZero() && !now.IsZero() && interval > 0
+	// The live rate belongs to the same snapshot clock as the newest sample.
+	// It counts as a peak only while that observation is still inside the
+	// window, and its age includes the time since the snapshot arrived.
+	nowTotal := max(s.nowTotal, 0)
+	nowAgeSec := 0.0
+	nowFresh := true
+	if timed {
+		elapsed := now.Sub(s.newest)
+		if elapsed > time.Duration(winSamples)*interval {
+			nowFresh = false
+		} else if elapsed > 0 {
+			nowAgeSec = elapsed.Seconds()
+		}
+	}
+	if n == 0 {
+		if nowFresh {
+			s.peak = nowTotal
+			if s.peak > 0 {
+				s.peakAgeSec = int(math.Round(nowAgeSec))
+			}
+		}
+		return
+	}
 	if timed {
 		windowStart := now.Add(-time.Duration(winSamples) * interval)
 		for start < n {
@@ -125,12 +144,12 @@ func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
 			sumV6 += v6
 		}
 	}
-	if s.nowTotal > s.peak {
-		s.peak = s.nowTotal
-		s.peakAgeSec = 0
+	if nowFresh && nowTotal > s.peak {
+		s.peak = nowTotal
+		s.peakAgeSec = int(math.Round(nowAgeSec))
 	} else if len(win) > 0 {
 		age := float64(len(win)-1-peakIdx) * s.intervalSec
-		if !s.newest.IsZero() && !now.IsZero() {
+		if timed {
 			if elapsed := now.Sub(s.newest).Seconds(); elapsed > 0 {
 				age += elapsed
 			}
