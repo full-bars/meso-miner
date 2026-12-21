@@ -100,7 +100,7 @@ func TestTopExtenderRowsBlockedTcpIsBad(t *testing.T) {
 	if r := rows["state"]; r.level != topBad || !strings.Contains(r.value, "tcp 443") {
 		t.Errorf("a blocked tcp 443 must read bad and say why: %+v", r)
 	}
-	if r := rows["tcp 443"]; r.value != "DOWN" || r.level != topBad {
+	if r := rows["tcp 443"]; r.value != "DOWN: address already in use" || r.level != topBad {
 		t.Errorf("tcp port row = %+v", r)
 	}
 }
