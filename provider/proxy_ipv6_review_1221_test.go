@@ -601,6 +601,53 @@ func TestIPv6ReviewTCPExitReuseChecksQueueTime(t *testing.T) {
 	}
 }
 
+// The cached IPv4 proof can expire while the refresh waits for the store lock
+// or sets up the probe; that dispatch-to-stage delay belongs in the stage
+// clock and must keep the shortcut from recording a negative.
+func TestIPv6ReviewIPv4ProofExpiryDuringDispatchDelaySkipsShortcut(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	settings := &connect.ProxySettings{Network: "tcp", Address: "192.0.2.1:1080"}
+	store := newIPv6EvidenceTestStore(t, settings, &proxyUDPCheckEntry{
+		result: proxyUDPResult{Status: proxyUDPNoRelay, relayUnavailable: true},
+		at:     now.Add(-(proxyIPv4UDPProofMaxAge - time.Second)),
+	})
+	oldStageNow := proxyIPv6StageNow
+	dispatch := time.Now()
+	var stageNowCalls atomic.Int32
+	proxyIPv6StageNow = func() time.Time {
+		// The first read samples the dispatch reference; the stage starts two
+		// seconds later as if the store lock and setup took that long.
+		if stageNowCalls.Add(1) == 1 {
+			return dispatch
+		}
+		return dispatch.Add(2 * time.Second)
+	}
+	t.Cleanup(func() { proxyIPv6StageNow = oldStageNow })
+	var udpExitCalls atomic.Int32
+	store.ipv6Probe = func(ctx context.Context, s *connect.ProxySettings, prev proxyIPv6Result, at time.Time, _ proxyIPv6Dials) (proxyIPv6Result, bool) {
+		dials := proxyIPv6Dials{
+			connect: func(context.Context, *connect.ProxySettings, string) (byte, error) { return 0x00, nil },
+			tcpExit: func(context.Context, *connect.ProxySettings) (string, error) {
+				return "2001:db8::1", nil
+			},
+			udpExit: func(context.Context, *connect.ProxySettings) (string, error) {
+				udpExitCalls.Add(1)
+				return "2001:db8::1", nil
+			},
+		}
+		return runProxyIPv6Stage(ctx, s, prev, at, dials)
+	}
+	if !runRefreshIPv6(t, store, settings, now, func() time.Time { return now }) {
+		t.Fatal("refreshIPv6 reported no completion")
+	}
+	if udpExitCalls.Load() != 1 {
+		t.Fatalf("Stage 3 udpExit called %d times, want 1: the proof expired before the stage started", udpExitCalls.Load())
+	}
+	if got := storedIPv6(store, settings.Key()); got.Status != proxyIPv6Yes || got.UDP != "yes" {
+		t.Fatalf("stored ipv6 = %+v, want yes/yes", got)
+	}
+}
+
 // The cached IPv4 proof can expire while Stage 2 runs; the Stage 3 shortcut
 // must then be skipped and Stage 3 decides on its own evidence.
 func TestIPv6ReviewIPv4ProofExpiryDuringStage2SkipsShortcut(t *testing.T) {

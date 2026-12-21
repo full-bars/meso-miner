@@ -1021,6 +1021,9 @@ func (self *proxyUDPCheckStore) refreshIPv6(ctx context.Context, settings *conne
 		if waited := ipv6DispatchNow().Sub(waitStart); waited > 0 {
 			dispatchNow = now.Add(waited)
 		}
+		// Sample the stage clock with the dispatch time so the wait for the
+		// store lock and the probe setup stay in the stage's freshness clock.
+		dispatchRef := proxyIPv6StageNow()
 		self.mu.Lock()
 		current := self.cachedEntryLocked(key)
 		var ipv4Proof ipv4UDPEvidence
@@ -1050,10 +1053,11 @@ func (self *proxyUDPCheckStore) refreshIPv6(ctx context.Context, settings *conne
 		if hasFreshIPv4UDP {
 			stageCtx = withIPv4UDPEvidence(stageCtx, ipv4Proof)
 		}
-		// dispatchNow includes the wait for a worker slot, so freshness
-		// decisions use the time the probe actually starts while the recorded
-		// sweep stamp stays now.
-		stageCtx = withProxyIPv6StageBase(stageCtx, dispatchNow)
+		// dispatchNow includes the wait for a worker slot, and the stage adds
+		// the delay from dispatchRef to its start, so freshness decisions use
+		// the time the probe actually starts while the recorded sweep stamp
+		// stays now.
+		stageCtx = withProxyIPv6StageBase(stageCtx, dispatchNow, dispatchRef)
 		func() {
 			defer func() {
 				probePanic = recover()
