@@ -258,6 +258,7 @@ func (d demoTopSource) Fetch(Provider) (*NodeSnapshot, error) {
 	// The load swings between 0.3 and 0.9 of a core, so the CPU seconds are its
 	// running total.
 	cpuSeconds := 0.6*s - 15*math.Cos(s/50)
+	_, _, proxies := demoProxyPool()
 	return &NodeSnapshot{
 		V:               1,
 		Version:         "v3.23.0-fix.demo",
@@ -288,16 +289,7 @@ func (d demoTopSource) Fetch(Provider) (*NodeSnapshot, error) {
 				},
 			},
 		},
-		Proxies: SnapshotProxies{
-			Up: 58, Degraded: 2, Connecting: 1, Dead: 3,
-			UDP: &SnapshotProxyUDP{
-				OK: 46, NoRelay: 8, Mismatch: 2, Unknown: 3, Unchecked: 1,
-			},
-			IPv6: &SnapshotProxyIPv6{
-				Yes: 12, No: 8, Unknown: 38, NotProbed: 2,
-				UDPYes: 3, UDPNo: 1, UDPUnknown: 8,
-			},
-		},
+		Proxies:  proxies,
 		Pressure: math.Round((0.21+0.1*math.Sin(s/120))*100) / 100,
 		Restart:  SnapshotRestart{Reason: "update", CleanShutdown: true},
 		Resources: SnapshotResources{
@@ -385,92 +377,119 @@ func (d demoTopSource) FetchExtender(Provider) ExtenderReading {
 	}}
 }
 
-// FetchProxyCells returns a deterministic 64-proxy synthetic pool (plus direct
-// index 0) matching demoTopSource.Fetch's proxy counts so --demo exercises the
-// heatmap, IPv6 layer and three linked maps.
-func (d demoTopSource) FetchProxyCells(Provider) ([]proxyCell, error) {
-	cells := make([]proxyCell, 0, 65)
+const demoProxyPoolSize = 4400
+
+// demoProxyPool builds the large synthetic pool --demo shows. The grid, the
+// per-proxy detail and the snapshot counts all come from this one pool so the
+// heatmap, popups and probe coverage agree. Index 0 is the direct slot, which
+// the provider snapshot counts include and the coverage view excludes.
+func demoProxyPool() (cells []proxyCell, detail map[int]ProxyCellDetail, proxies SnapshotProxies) {
+	cells = make([]proxyCell, 0, demoProxyPoolSize)
+	detail = make(map[int]ProxyCellDetail, demoProxyPoolSize)
 	cells = append(cells, proxyCell{index: 0, state: connect.ProxyCellUp, bucket: 4, clients: 12})
-	for i := 1; i <= 64; i++ {
+	detail[0] = ProxyCellDetail{Index: 0, State: connect.ProxyCellUp, UDP: "direct", Clients: 12}
+	proxies.Up++
+	var udp SnapshotProxyUDP
+	var ipv6 SnapshotProxyIPv6
+	for i := 1; i < demoProxyPoolSize; i++ {
+		p := (i-1)%64 + 1
 		state := uint8(connect.ProxyCellUp)
 		bucket := uint8((i*3 + 1) % 7)
 		clients := uint8(1 + i%6)
 		switch {
-		case i == 59 || i == 60:
+		case p == 59 || p == 60:
 			state = connect.ProxyCellDegraded
 			bucket = 1
-		case i == 61:
+		case p == 61:
 			state = connect.ProxyCellConnecting
 			bucket, clients = 0, 0
-		case i >= 62:
+		case p >= 62:
 			state = connect.ProxyCellDead
 			bucket, clients = 0, 0
+		}
+		switch state {
+		case connect.ProxyCellUp:
+			proxies.Up++
+		case connect.ProxyCellDegraded:
+			proxies.Degraded++
+		case connect.ProxyCellConnecting:
+			proxies.Connecting++
+		case connect.ProxyCellDead:
+			proxies.Dead++
 		}
 		cells = append(cells, proxyCell{index: i, state: state, bucket: bucket, clients: clients})
-	}
-	return cells, nil
-}
-
-// FetchProxyCellDetail returns synthetic per-proxy UDP and IPv6 verdicts
-// matching demoTopSource.Fetch's UDP and IPv6 summaries.
-func (d demoTopSource) FetchProxyCellDetail(Provider) (map[int]ProxyCellDetail, error) {
-	detail := make(map[int]ProxyCellDetail, 65)
-	detail[0] = ProxyCellDetail{Index: 0, State: connect.ProxyCellUp, UDP: "direct", Clients: 12}
-	for i := 1; i <= 64; i++ {
-		state := uint8(connect.ProxyCellUp)
-		clients := int64(1 + i%6)
-		switch {
-		case i == 59 || i == 60:
-			state = connect.ProxyCellDegraded
-		case i == 61:
-			state = connect.ProxyCellConnecting
-			clients = 0
-		case i >= 62:
-			state = connect.ProxyCellDead
-			clients = 0
-		}
 		rec := ProxyCellDetail{
 			Index:      i,
-			Addr:       fmt.Sprintf("198.51.100.%d:1080", i),
+			Addr:       fmt.Sprintf("198.51.100.%d:%d", (i%250)+1, 10000+(i%1000)),
 			State:      state,
-			Clients:    clients,
+			Clients:    int64(clients),
 			AgeSeconds: int64(3600 + i*120),
 		}
-		if i <= 60 {
+		if p <= 60 {
 			switch {
-			case i <= 46:
+			case p <= 46:
 				rec.UDP = "ok"
-			case i <= 54:
+				udp.OK++
+			case p <= 54:
 				rec.UDP = "no_relay"
-			case i <= 56:
+				udp.NoRelay++
+			case p <= 56:
 				rec.UDP = "mismatch"
-			case i <= 59:
+				udp.Mismatch++
+			case p <= 59:
 				rec.UDP = "unknown"
+				udp.Unknown++
 			default:
 				rec.UDP = "unchecked"
+				udp.Unchecked++
 			}
 			switch {
-			case i <= 3:
+			case p <= 3:
 				rec.IPv6 = "yes"
 				rec.IPv6UDP = "yes"
 				rec.IPv6Exit = fmt.Sprintf("2001:db8::%x", i)
-			case i == 4:
+				ipv6.Yes++
+				ipv6.UDPYes++
+			case p == 4:
 				rec.IPv6 = "yes"
 				rec.IPv6UDP = "no"
-				rec.IPv6Exit = "2001:db8::4"
-			case i <= 12:
+				rec.IPv6Exit = fmt.Sprintf("2001:db8::%x", i)
+				ipv6.Yes++
+				ipv6.UDPNo++
+			case p <= 12:
 				rec.IPv6 = "yes"
 				rec.IPv6UDP = "unknown"
 				rec.IPv6Exit = fmt.Sprintf("2001:db8::%x", i)
-			case i <= 20:
+				ipv6.Yes++
+				ipv6.UDPUnknown++
+			case p <= 20:
 				rec.IPv6 = "no"
-			case i <= 58:
+				ipv6.No++
+			case p <= 58:
 				rec.IPv6 = "unknown"
+				ipv6.Unknown++
 			default:
 				// 59, 60: not probed (empty IPv6 field)
+				ipv6.NotProbed++
 			}
 		}
 		detail[i] = rec
 	}
+	proxies.UDP = &udp
+	proxies.IPv6 = &ipv6
+	return cells, detail, proxies
+}
+
+// FetchProxyCells returns the large deterministic synthetic pool so --demo
+// exercises the heatmap, IPv6 layer, linked maps and coverage view.
+func (d demoTopSource) FetchProxyCells(Provider) ([]proxyCell, error) {
+	cells, _, _ := demoProxyPool()
+	return cells, nil
+}
+
+// FetchProxyCellDetail returns synthetic per-proxy UDP and IPv6 verdicts from
+// the same pool as FetchProxyCells and Fetch.
+func (d demoTopSource) FetchProxyCellDetail(Provider) (map[int]ProxyCellDetail, error) {
+	_, detail, _ := demoProxyPool()
 	return detail, nil
 }

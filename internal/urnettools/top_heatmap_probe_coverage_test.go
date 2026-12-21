@@ -844,12 +844,17 @@ func TestDemoModeSupportsProbeCoverage(t *testing.T) {
 	got, _ := showOnSim(t, m, 140, 40)
 	for _, want := range []string{
 		"Proxies [Probe coverage]",
+		"4,399 proxies  4,127 online  204 dead  68 connecting",
+		"3,991 up  136 degraded  0 parked  direct excluded",
 		"IPv6 decided",
-		"20 / 60  33.33%",
+		"1,380 / 4,127  33.44%",
+		"828 yes  552 no  2,611 unknown  136 not probed",
 		"UDP decided",
-		"56 / 60  93.33%",
+		"3,855 / 4,127  93.41%",
+		"3,174 ok  681 no UDP  204 unknown  68 unchecked",
 		"UDP over IPv6 decided",
-		"4 / 12  33.33%",
+		"276 / 828  33.33%",
+		"207 ok  69 failed  552 unknown  0 not probed among 828 IPv6 yes",
 		"map: health",
 	} {
 		if !strings.Contains(got, want) {
@@ -929,6 +934,101 @@ func TestDemoDetailClientCountsMatchGrid(t *testing.T) {
 		if detail[i].Clients != 0 {
 			t.Errorf("demo connecting/dead index %d detail clients = %d, want 0", i, detail[i].Clients)
 		}
+	}
+}
+
+// The demo grid, detail and snapshot counters come from one large pool.
+func TestDemoProxyPoolLargeAndConsistent(t *testing.T) {
+	src := newDemoTopSource(func() time.Time { return topBase })
+	gridSrc, ok := src.(topProxyGridSource)
+	if !ok {
+		t.Fatalf("demoTopSource must implement topProxyGridSource")
+	}
+	snap, err := src.Fetch(demoProvider())
+	if err != nil {
+		t.Fatalf("demo Fetch: %v", err)
+	}
+	cells, err := gridSrc.FetchProxyCells(demoProvider())
+	if err != nil {
+		t.Fatalf("demo FetchProxyCells: %v", err)
+	}
+	detail, err := gridSrc.FetchProxyCellDetail(demoProvider())
+	if err != nil {
+		t.Fatalf("demo FetchProxyCellDetail: %v", err)
+	}
+	if len(cells) < 4000 {
+		t.Fatalf("demo pool has %d cells, want a large pool", len(cells))
+	}
+	if len(detail) != len(cells) {
+		t.Fatalf("demo cells len=%d detail len=%d", len(cells), len(detail))
+	}
+	counts := SnapshotProxies{UDP: &SnapshotProxyUDP{}, IPv6: &SnapshotProxyIPv6{}}
+	for _, c := range cells {
+		d, ok := detail[c.index]
+		if !ok {
+			t.Fatalf("demo detail missing proxy index %d", c.index)
+		}
+		if d.State != c.state {
+			t.Fatalf("demo index %d detail state %d != cell state %d", c.index, d.State, c.state)
+		}
+		switch c.state {
+		case connect.ProxyCellUp:
+			counts.Up++
+		case connect.ProxyCellDegraded:
+			counts.Degraded++
+		case connect.ProxyCellConnecting:
+			counts.Connecting++
+		case connect.ProxyCellDead:
+			counts.Dead++
+		}
+		if c.index == 0 || (c.state != connect.ProxyCellUp && c.state != connect.ProxyCellDegraded) {
+			continue
+		}
+		switch d.UDP {
+		case "ok":
+			counts.UDP.OK++
+		case "no_relay":
+			counts.UDP.NoRelay++
+		case "mismatch":
+			counts.UDP.Mismatch++
+		case "unknown":
+			counts.UDP.Unknown++
+		case "unchecked":
+			counts.UDP.Unchecked++
+		default:
+			t.Fatalf("demo online index %d has UDP %q", c.index, d.UDP)
+		}
+		switch d.IPv6 {
+		case "yes":
+			counts.IPv6.Yes++
+			switch d.IPv6UDP {
+			case "yes":
+				counts.IPv6.UDPYes++
+			case "no":
+				counts.IPv6.UDPNo++
+			case "unknown":
+				counts.IPv6.UDPUnknown++
+			}
+		case "no":
+			counts.IPv6.No++
+		case "unknown":
+			counts.IPv6.Unknown++
+		case "":
+			counts.IPv6.NotProbed++
+		default:
+			t.Fatalf("demo online index %d has IPv6 %q", c.index, d.IPv6)
+		}
+	}
+	got := snap.Proxies
+	if got.Up != counts.Up || got.Degraded != counts.Degraded || got.Connecting != counts.Connecting || got.Dead != counts.Dead {
+		t.Fatalf("demo snapshot states = %+v, want up=%d degraded=%d connecting=%d dead=%d",
+			got, counts.Up, counts.Degraded, counts.Connecting, counts.Dead)
+	}
+	if *got.UDP != *counts.UDP {
+		t.Fatalf("demo snapshot UDP = %+v, want %+v", *got.UDP, *counts.UDP)
+	}
+	if *got.IPv6 != *counts.IPv6 {
+		t.Fatalf("demo snapshot IPv6 = %+v, want %+v", *got.IPv6, *counts.IPv6)
 	}
 }
 
