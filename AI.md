@@ -38,9 +38,11 @@ Docker deployments can use `URNETWORK_AUTH_CODE` or an email and password instea
 ```bash
 urnet-tools proxy add proxies.txt           # one proxy per line
 urnet-tools proxy add-source https://...    # live URL source that refreshes itself
+urnet-tools start                           # a new Linux install does not start by itself
 urnet-tools summary                         # sources, health and counts
-urnet-tools proxy refresh                   # reload live, no restart
 ```
+
+On macOS, FreeBSD and OpenBSD the installer already started the service, so run `urnet-tools restart` after the first login. A running provider loads added proxies within seconds. `urnet-tools proxy refresh` is only for a list the user edited by hand. It fails when the provider is stopped, and it needs `--force` in the first 8 hours after a start.
 
 Docs: [Proxy Management](docs/Proxy-Management.md), [Proxy URL Sources](docs/Proxy-URL-Sources.md), [Adding Proxies](docs/Adding-Proxies.md).
 

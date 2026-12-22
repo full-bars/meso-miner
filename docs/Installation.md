@@ -47,9 +47,12 @@ After installation, source your terminal profile so the new commands are availab
 ```bash
 source ~/.bashrc
 urnetwork auth
-urnet-tools proxy add ~/proxies.txt
-urnet-tools proxy refresh
+urnet-tools proxy add ~/proxies.txt   # optional: skip this if you have no proxies
+urnet-tools start
+urnet-tools status
 ```
+
+A new install turns on the systemd service but does not start it, so run `urnet-tools start` once. `proxy add` needs no `proxy refresh` after it: the provider reads the list when it starts, and a running provider loads new proxies within seconds.
 
 > [!TIP]
 > **Path Formatting**
@@ -116,10 +119,10 @@ urnet-tools set hot-restart off
 urnet-tools session save backup.urnsession
 urnet-tools session load backup.urnsession
 
-# Auth and proxy
+# Auth and proxy (the installer already started the service, so restart it after your first login)
 urnetwork auth
 urnet-tools proxy add ~/proxies.txt
-urnet-tools proxy refresh
+urnet-tools restart
 urnet-tools summary
 ```
 
@@ -220,7 +223,6 @@ urnet-tools start
 
 # Manage proxies
 urnet-tools proxy add "$env:USERPROFILE\Downloads\proxies.txt"
-urnet-tools proxy refresh
 urnet-tools summary
 
 # View logs
