@@ -2757,6 +2757,12 @@ func (self *PlatformTransport) runH1(initialTimeout time.Duration) {
 			// reader/writer parked in a socket call that handleCancel alone
 			// cannot wake.
 			kick := self.kickMonitor.NotifyChannel()
+			if alwaysUseExtenders, _ := self.clientStrategy.alwaysUseExtendersNotify(); alwaysUseExtenders && !dialExtenderIp.IsValid() {
+				// The setting turned on while this H1 dial was in flight, before
+				// this connection subscribed to the kick notice.
+				handleCancel()
+				ws.Close()
+			}
 			startConnectionWorker(func() {
 				self.runConnectionWatch(handleCtx, kick, func(reason string) {
 					handleCancel()
@@ -3709,6 +3715,15 @@ func (self *PlatformTransport) runH3(
 			return
 		}
 		if standDown, _ := self.standDown(ptMode); standDown {
+			releaseAttempt()
+			releaseReconnect()
+			cancelConnect()
+			continue
+		}
+		// always use extenders may have turned on while this dial waited for
+		// its schedule, admission, or the h3 gate. Return to the top of the
+		// loop, where waitH3ExtenderPath parks the mode.
+		if self.h3DirectPathRuledOut() {
 			releaseAttempt()
 			releaseReconnect()
 			cancelConnect()
