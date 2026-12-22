@@ -402,4 +402,4 @@ dashboard. See [Monitoring](docs/Monitoring.md).
 ---
 
 > [!WARNING]
-> This is a private, custom modification for professional provider use. Not affiliated with the official UrNetwork project.
+> A community-maintained URnetwork provider. Changes are developed and tested here before they reach Meso Miner. This is not the official upstream provider.
