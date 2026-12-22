@@ -24,7 +24,7 @@ This installs the provider and the `urnet-tools` command. macOS, Windows, FreeBS
 
 ### Authenticate
 
-The user needs an auth code from [app.ur.network](https://app.ur.network), [ur.io](https://ur.io/) or the mobile app.
+The user needs an auth code from [ur.io/app](https://ur.io/app), [ur.io](https://ur.io/) or the mobile app.
 
 ```bash
 urnetwork auth                  # prompts for the code

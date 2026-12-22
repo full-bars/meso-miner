@@ -13,12 +13,12 @@ meso-miner runs a URnetwork provider: a small program on your server or home com
 
 New to this? Three steps to run a provider, then one optional step to get paid on Bittensor:
 
-1. **Get an auth code** from [app.ur.network](https://app.ur.network), [ur.io](https://ur.io/), or the URnetwork mobile app.
-2. **Install** with the one-liner for your system (see [Install](#install) below), then run `urnetwork auth` and paste the code. All installers also put `provider` on PATH alongside `urnetwork` (unless a real `provider` file already exists), so `provider` subcommands such as `provider fleet init` and `provider sn-status` work directly.
+1. **Get an auth code** from the [web app](https://ur.io/app) or the URnetwork mobile app.
+2. **Install** with the one-liner for your system (see [Install](#install) below) and open a new terminal. Run `urnetwork auth` and paste the code, then run `urnet-tools start` (on macOS and BSD, `urnet-tools restart`). All installers also put `provider` on PATH alongside `urnetwork` (unless a real `provider` file already exists), so `provider` subcommands such as `provider fleet init` and `provider sn-status` work directly.
 3. **Check it works** with `urnet-tools status`.
 4. **Get paid on Bittensor (optional).** Sign one wallet message, once, from your own computer. Your nodes do not change. See the [Bittensor Quick Start](docs/Bittensor-Quick-Start.md).
 
-Steps 1 to 3 are all you need to start. Nothing has to be opened on your firewall, because the provider only makes outbound connections.
+Steps 1 to 3 are all you need to start. Nothing has to be opened on your firewall, because the provider only makes outbound connections. It also works behind a home router or on a mobile (CGNAT) connection. Only the optional [extender role](docs/Extender.md) needs inbound ports.
 
 Not sure which guide to read? Pick your level:
 
@@ -31,12 +31,12 @@ Not sure which guide to read? Pick your level:
 ## ✨ What meso-miner adds
 
 - **Proxy handling made easy.** Load proxies from a file or a live URL, add or remove them while the provider runs, check health with `urnet-tools proxy health`, and refresh UDP and IPv6 capability with `urnet-tools proxy scan`.
-- **Updates without a process gap.** On an eligible node `urnet-tools update` hands over to the new version with automatic rollback, so there is no window without a provider process. Proxy connections rebuild over about 30 seconds after the handover, and the update falls back to a restart when HotSwap cannot run. See [HotSwap](docs/HotSwap.md).
+- **Updates without a process gap.** On an eligible node `urnet-tools update` hands over to the new version with automatic rollback, so there is no window without a provider process. Proxy connections rebuild over about 30 seconds after the handover, and the update falls back to a restart when HotSwap cannot run. The Linux installer also sets up a weekly automatic update, and `urnet-tools auto-update off` turns it off. See [HotSwap](docs/HotSwap.md).
 - **Change settings live.** `urnet-tools set` changes tuning without editing service files or restarting.
 - **Built-in traffic numbers.** `urnet-tools usage` shows billable traffic against control traffic, with history graphs.
 - **Saved lifetime totals.** The provider keeps billed and moved byte totals and counts of unique clients (all time, 1 hour, 24 hours) across restarts, updates and hot swaps. `urnet-tools top` shows them. No file records which clients used the provider. See [Troubleshooting](docs/Troubleshooting.md#lifetime-totals-and-unique-client-counts).
 - **Protects the host's own network.** A provider refuses remote client traffic to its own addresses and to its own small subnet, so other networks cannot use it to reach the host's network. See [Configuration](docs/Configuration.md).
-- **Monitoring.** Turn on Prometheus metrics with `urnet-tools metrics on` and use the ready-made Grafana bundle. See [Monitoring](docs/Monitoring.md).
+- **Monitoring.** Prometheus metrics are on by default. Use them with the ready-made Grafana bundle. See [Monitoring](docs/Monitoring.md).
 - **Safer under pressure.** Memory profiles (`auto`, `turbo`, `eco`, `lowmem`), a swap-thrash watchdog that restarts a stuck provider, and protection against reconnect storms during platform outages.
 - **Many providers per machine.** One provider per OS user, with `urnet-tools providers` to list them.
 - **Full-screen diagnostics and health summary.** `urnet-tools top` displays live throughput graphs, proxy health heatmap dots with fading glow tracks, UDP coverage, and interactive panels. `urnet-tools status` provides a one-screen health overview with exit codes for automated health monitoring.
@@ -64,6 +64,7 @@ Most operators need to do one thing: sign a single wallet message, once, from th
 | If you want to... | Go here |
 | :--- | :--- |
 | **Get paid on Bittensor SN25 (do I need to do anything?)** | [Bittensor Quick Start](docs/Bittensor-Quick-Start.md) |
+| **Run the provider as an extender** | [Extender guide](docs/Extender.md) |
 | Install on a Linux host as a user-level service | [Installation Guide](docs/Installation.md) |
 | Install on FreeBSD or OpenBSD | [FreeBSD Guide](docs/FreeBSD.md) · [OpenBSD Guide](docs/OpenBSD.md) |
 | Run one Docker container | [Docker Deployment](docs/Docker-Deployment.md) |
@@ -74,6 +75,7 @@ Most operators need to do one thing: sign a single wallet message, once, from th
 | Track traffic usage (billable vs control overhead) | [Docker Deployment](docs/Docker-Deployment.md) · [CLI Reference](docs/urnet-tools-go.md) |
 | Load a proxy file into the provider (per-OS) | [Adding Proxies](docs/Adding-Proxies.md) |
 | Feed the provider a live proxy list URL | [Proxy URL Sources](docs/Proxy-URL-Sources.md) |
+| Understand IPv4/IPv6 support and what changes per proxy | [Dual-Stack](docs/Dual-Stack.md) |
 | Fix a problem | [Troubleshooting](docs/Troubleshooting.md) |
 | Import into a Pelican game-server panel | [Pelican Panel](docs/Docker-Deployment.md#-pelican-panel) · [Egg README](pelican/README.md) |
 
@@ -148,7 +150,7 @@ docker pull ghcr.io/full-bars/meso-miner:latest
 </details>
 
 <details>
-<summary>🐋 Docker Wrapper (Optional but Recommended -- For docker deployments, install this to control and interact with your container)</summary>
+<summary>🐋 Docker wrapper (optional, but recommended to control your container)</summary>
 
 ```sh
 curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/install-urnet-docker.sh | sh
@@ -181,17 +183,23 @@ ftp -o urnet-install.sh https://raw.githubusercontent.com/full-bars/meso-miner/r
 The installer installs the provider and an `rc.d` service managed by `rcctl`. See [docs/OpenBSD.md](docs/OpenBSD.md).
 
 </details>
+
 ### After you install
 
-After installation, authenticate and start providing:
+After installation, open a new terminal so the new commands are on your PATH. Then log in and start:
 
 ```bash
-# Linux / macOS: one Go binary on every platform
-urnetwork auth
-urnet-tools proxy add ~/proxies.txt
-urnet-tools proxy refresh
-urnet-tools auto on
+urnetwork auth                        # paste your auth code
+urnet-tools proxy add ~/proxies.txt   # optional: skip this if you have no proxies
+urnet-tools start                     # macOS and BSD: urnet-tools restart
+urnet-tools status
 ```
+
+- A new Linux (systemd) install does not start the provider by itself, so run `urnet-tools start` once. The macOS, FreeBSD and OpenBSD installers do start it, so run `urnet-tools restart` there to load the new login. After a reboot it starts by itself if lingering is on. The installer tries to turn lingering on and tells you if it could not.
+- On Alpine (OpenRC) the service runs as its own user. Log in as that user, as the installer prints: `su -s /bin/sh urnet -c 'urnetwork auth <code>'`.
+- `proxy add` also works while the provider runs. The provider loads the new proxies within seconds, with no `proxy refresh`.
+- Run `urnet-tools auto on` to let the provider pick a tuning profile for your hardware. It asks before it restarts the provider.
+
 On Windows, run the same commands in PowerShell but use a Windows path, e.g.
 `urnet-tools proxy add "$env:USERPROFILE\Downloads\proxies.txt"`. Full per-OS
 walkthrough, including the `.txt.txt` extension trap: [Adding Proxies](docs/Adding-Proxies.md).
@@ -214,7 +222,7 @@ curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/mai
 
 **🍎 macOS**
 
-Manual - see [docs/Installation.md](docs/Installation.md).
+Do this by hand. See [docs/Installation.md](docs/Installation.md).
 
 **🪟 Windows (PowerShell)**
 
@@ -235,11 +243,15 @@ rm /usr/local/bin/urnet-docker   # root install
 rm ~/.local/bin/urnet-docker     # non-root install
 ```
 
+**😈 FreeBSD and 🐡 OpenBSD**
+
+Do this by hand. See the [FreeBSD Guide](docs/FreeBSD.md#uninstall) or the [OpenBSD Guide](docs/OpenBSD.md#uninstall).
+
 </details>
 
 ### 🐋 Docker (Production-Ready)
 
-Recommended for real deployments - includes auto-tuning, in-memory logs, and persistent config with zero listening ports:
+Recommended for real deployments. It includes auto-tuning, in-memory logs and persistent config. This command publishes no ports. The Prometheus metrics listener is on by default inside the container:
 
 ```bash
 docker run -d \
@@ -261,14 +273,15 @@ docker run -d \
 ```
 
 **Key env vars:**
+- `AUTH=authcode` - Authentication mode: `authcode` (with `URNETWORK_AUTH_CODE` or `AUTHCODE`) or `userpass` (with `USER_AUTH` and `PASSWORD`).
 - `URNETWORK_PROFILE=auto` - Auto-tunes based on available RAM (balanced, lowmem, etc.)
 - `URNETWORK_RAMLOGS=1` - In-memory logging for fast diagnostics (view with `urnet-docker logs`)
-- `URNETWORK_AUTH_CODE` - Auth code is exchanged for your JWT token, obtained from https://ur.io (single-use on first run; saved to volume)
+- `URNETWORK_AUTH_CODE` - One-time auth code from the [web app](https://ur.io/app). The first run exchanges it for a JWT, and the JWT is saved to the volume.
 - `PROXY_URL` - Optional live proxy list URL (comma-separated for multiple), additive with the mounted `proxy.txt`. See [Proxy URL Sources](docs/Proxy-URL-Sources.md).
 - `UR_API_URL` / `UR_CONNECT_URL` - Point at a custom API + connect backend instead of `bringyour.com`. Must be set together; saved to the `~/.urnetwork` volume so it survives restarts. See [Configuration Reference](docs/Configuration.md).
 
 > [!TIP]
-> Providers do not require any listening ports. Outbound connections handle all traffic. vnStat is retired and `ENABLE_VNSTAT` now only warns; for traffic telemetry use the Prometheus `/metrics` endpoint on `:9100`. See the [vnStat retirement note](docs/Docker-Deployment.md#-optional-running-with-vnstat-bandwidth-monitor).
+> Providers need no inbound ports. Outbound connections carry all traffic. vnStat is retired and `ENABLE_VNSTAT` now only warns. For traffic telemetry use the Prometheus `/metrics` endpoint, on port 9100 by default (9101 to 9103 if that port is in use). See the [vnStat retirement note](docs/Docker-Deployment.md#-optional-running-with-vnstat-bandwidth-monitor).
 
 See [Docker Deployment](docs/Docker-Deployment.md) for Docker Compose, email/password auth, Watchtower, multi-container, and advanced options.
 
@@ -292,19 +305,19 @@ See [Docker Deployment](docs/Docker-Deployment.md) for Docker Compose, email/pas
 | `urnet-tools usage [graphs]` | You want to view persistent traffic accounting (billable relay vs control plane split) |
 | `urnet-tools proxy add <path\|url>` | You want to add proxies from a file (straight path or `--file=`) or URL source |
 | `urnet-tools proxy paste < file` | You want to stream raw proxies from stdin or a pipe into the provider |
-| `urnet-tools proxy trim <count>` | You want to enforce a hard cap, shedding worst A-F reachability graded proxies first |
+| `urnet-tools proxy trim [<count>\|off]` | You want to enforce a hard cap, shedding worst A-F reachability graded proxies first. `off` clears the cap |
 | `urnet-tools proxy traffic` | You want to see active clients, bandwidth, and **Max Age** per proxy |
 | `urnet-tools proxy health` | You need to see which proxies are `DEAD` vs `DEGRADED` vs `UP` |
-| `urnet-tools logs` (or `urlogs`) | You want to stream the current RAMLOGS buffer |
-| `urnet-tools optimize` | You just added many proxies and need to tune kernel `ulimits` |
+| `urnet-tools logs [N]` (or `urlogs` on Linux) | You want the last log lines (250 by default) and then the live log, from RAM or from disk |
+| `urnet-tools optimize` | You just added many proxies and need higher OS and kernel network limits (socket buffers, open files, port range) |
 | `urnet-tools summary` | You want a single-pane fleet overview -- sources, health, URL cache status |
-| `urnet-tools proxy refresh` | You updated your proxy list and want the node to reload live |
+| `urnet-tools proxy refresh [--force]` | You edited your proxy list by hand and want the running node to reload it. It refuses in the first 8 hours after a start unless you pass `--force`. `proxy add` and `proxy paste` reload by themselves |
 | `urnet-tools set hot-restart on/off` | Toggle client JWT reuse across restarts (on by default; there is no standalone `hot-restart` command). See [docs/Hot-Restart.md](docs/Hot-Restart.md) |
 | `urnet-tools set [<key> [<value>]]` | Show or change a runtime tuning override live, without editing a drop-in or restarting |
 | `urnet-tools hotswap` | Swap to an updated binary without a gap where no process is running (needs a `Type=notify` unit; otherwise `update` falls back to a restart). Proxy connections still ramp back over about 30 s. Procedure and measured costs: [docs/HotSwap.md](docs/HotSwap.md) |
 | `urnet-tools config [--json]` | Show every provider setting with the source it came from, so you can see which writer won |
 | `urnet-tools history [limit]` | Read the provider's command audit trail, now including lifecycle events (start, hotswap, shutdown) alongside `set`/`clear` changes |
-| `urnet-tools top` (or `urtop`) | Live full-screen dashboard with ten pages (Overview, Lanes, Gauges, Traffic, Billable, Total, Transports, IPv4/IPv6, Bytes, Host), fixed graph scales, Neon theme, clipboard copy and systemd lingering recovery |
+| `urnet-tools top` (or `urtop` on Linux) | Live full-screen dashboard with ten pages (Overview, Lanes, Gauges, Traffic, Billable, Total, Transports, IPv4/IPv6, Bytes, Host), two styles (`--style split` or `blend`), color themes, clipboard copy and a fix for systemd lingering |
 | `urnet-tools dashboard` | Terminal status panel: state, active settings, proxy sources, restart warnings |
 | `urnet-tools metrics on/off` | Toggle the Prometheus `/metrics` endpoint live, no restart |
 | `urnet-tools profile [name]` | Show or set the memory and GC tuning profile |
@@ -313,9 +326,10 @@ See [Docker Deployment](docs/Docker-Deployment.md) for Docker Compose, email/pas
 | `urnet-tools show-ip [on\|off\|status]` | Control whether the public IP is appended to that dashboard label (was `ip-detect`) |
 | `urnet-tools providers [--all]` | List the providers on this box; `--all` (as root) covers every OS user |
 | `urnet-tools session save <file>` | Export identity+proxy state as encrypted bundle (cross-machine transfer) |
-| `urnet-tools session load <file>` | Import identity+proxy state, then restart |
+| `urnet-tools session load <file>` | Import identity+proxy state. It backs up the current state first and asks before it restarts |
 | `urnetwork choose_network <api_url> <connect_url>` | You run your own API/connect backend and want the provider to default to it |
 | `urnetwork choose_network --reset` | You want to clear a saved custom network and revert to the main network |
+| `urnetwork choose_network --show` | You want to see which network is in effect |
 
 > [!TIP]
 > `~/proxies.txt` and `/home/user/proxies.txt` are both valid straight path formats across all tools.
@@ -324,23 +338,25 @@ See [Docker Deployment](docs/Docker-Deployment.md) for Docker Compose, email/pas
 
 ## 📡 Telemetry and monitoring
 
-Traffic numbers are built in: `urnet-tools usage` (billable vs control plane accounting with hour/day/month historical graphs) on systemd installs, and `urnet-docker usage` for a container.
+Traffic numbers are built in: `urnet-tools usage` (billable vs control plane accounting with hour/day/month historical graphs) on a host install, and `urnet-docker usage` for a container.
 
-Prometheus metrics are built in. `urnet-tools metrics on` turns them on without a
-restart and prints the address to scrape: loopback plus the machine's Tailscale
-address by default, or any address you choose with `urnet-tools metrics listen`.
+Prometheus metrics are built in and on by default. `urnet-tools metrics off` and
+`urnet-tools metrics on` switch them without a restart. Either command prints the
+address to scrape: loopback plus the machine's Tailscale address by default, or any
+address you choose with `urnet-tools metrics listen`. To keep them off across
+restarts, set `URNETWORK_METRICS=off`.
 The `monitoring/` bundle runs Prometheus and Grafana with a ready-made fleet
 dashboard. See [Monitoring](docs/Monitoring.md).
 
 > [!NOTE]
-> **No fleet dashboard in the app.** The old hub dashboard was removed in `v2026.10.22-1078651310-meso`. To watch many machines at once, turn on Prometheus metrics (`urnet-tools metrics on`) and use the [Monitoring bundle](docs/Monitoring.md) or your own Grafana.
+> **No fleet dashboard in the app.** The old hub dashboard was removed in `v2026.10.22-1078651310-meso`. To watch many machines at once, scrape the Prometheus metrics with the [Monitoring bundle](docs/Monitoring.md) or your own Grafana.
 
 ---
 
 ## 💡 Recommended Defaults
 
-- Use the **Linux installer** for a host-managed systemd service
-- Use **Docker** if you prefer containers - both are fully documented
+- Use the installer for your system if you want a host-managed service
+- Use **Docker** if you prefer containers. Both are fully documented
 - Leave profile on **`auto`** unless you have a specific reason to override
 - Mount `/root/.urnetwork` as a persistent volume in Docker deployments
 - Run `urnet-tools optimize` after adding a large proxy list, or when the System Auditor flags kernel limits
@@ -366,6 +382,7 @@ dashboard. See [Monitoring](docs/Monitoring.md).
 - [Log Message Reference](LOG_REFERENCE.md)
 - [Go urnet-tools Reference](docs/urnet-tools-go.md)
 - [Changelog](CHANGELOG.md)
+- [CI checks](.github/CI.md)
 
 **Wiki:**
 
@@ -386,5 +403,3 @@ dashboard. See [Monitoring](docs/Monitoring.md).
 
 > [!WARNING]
 > This is a private, custom modification for professional provider use. Not affiliated with the official UrNetwork project.
-
-[CI checks](.github/CI.md)
