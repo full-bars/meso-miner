@@ -288,7 +288,7 @@ func (d demoTopSource) Fetch(Provider) (*NodeSnapshot, error) {
 			},
 		},
 		Proxies: SnapshotProxies{
-			Up: 58, Degraded: 2, Connecting: 1, Dead: 3,
+			Up: 59, Degraded: 2, Connecting: 1, Dead: 3,
 			UDP: &SnapshotProxyUDP{
 				OK: 46, NoRelay: 8, Mismatch: 2, Unknown: 3, Unchecked: 1,
 			},
