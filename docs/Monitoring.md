@@ -100,12 +100,12 @@ Inside a container `/metrics` is on by default and listens on port 9100 on every
 docker run -d --name urnetwork -p 100.64.0.10:9100:9100 ... ghcr.io/full-bars/meso-miner:latest
 ```
 
-The `urnet-tools` inside the image does not handle `metrics`, so `docker exec urnetwork urnet-tools metrics on` fails. A container with a public address on one of its interfaces stays on loopback and Tailscale instead (see the warning below).
+To check the listener, run `urnet-docker metrics status` on the host, or `docker exec urnetwork urnet-tools metrics status`. A container with a public address on one of its interfaces stays on loopback and Tailscale instead (see the warning below).
 
 Here `100.64.0.10` is the host's Tailscale address, and the Prometheus target is `100.64.0.10:9100`. For several containers on one host, publish each on its own host port (`-p 100.64.0.10:9101:9100`) and use that port as the target.
 
 > [!WARNING]
-> With `--network host`, the container shares the host's interfaces. If the host has no public address, the default binds every host interface, including the LAN. If it has one, the default stays on loopback and Tailscale. To choose the address, set `URNETWORK_METRICS=<tailscale-ip>:9100` in the container's environment. `urnet-tools metrics listen` does not run inside the image.
+> With `--network host`, the container shares the host's interfaces. If the host has no public address, the default binds every host interface, including the LAN. If it has one, the default stays on loopback and Tailscale. To choose the address, set `URNETWORK_METRICS=<tailscale-ip>:9100` in the container's environment. You can also run `urnet-docker metrics listen <ip:port>` on the host.
 
 ## 2. Run the monitoring stack
 

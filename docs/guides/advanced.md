@@ -87,9 +87,14 @@ urnet-tools proxy add ~/proxies.txt   # or: proxy clear to remove all
 Instead of a static file, point the provider at a live URL:
 
 ```sh
-export PROXY_URL=https://example.com/proxies.txt
-export PROXY_URL_REFRESH=30m    # refresh every 30 minutes (Go duration format)
-export PROXY_URL_MAX=500        # max proxies to keep
+urnet-tools proxy add-source https://example.com/proxies.txt
+```
+
+The source is saved, so it survives a restart. Two optional settings go in the environment of the provider's service or container. An `export` in your shell does not reach a provider that runs as a service.
+
+```sh
+PROXY_URL_REFRESH=30m    # refresh every 30 minutes (Go duration format)
+PROXY_URL_MAX=500        # max proxies to keep
 ```
 
 The provider fetches, caches, and cleans up dead proxies automatically.
@@ -122,8 +127,8 @@ ip:port          # no-auth proxy
 ### Proxy URL sources (live feed)
 
 ```sh
-export PROXY_URL=https://example.com/proxies.txt
-urnet-tools proxy refresh   # force immediate fetch
+urnet-tools proxy add-source https://example.com/proxies.txt
+urnet-tools proxy remove-source https://example.com/proxies.txt
 ```
 
 ### Adding/removing proxies
@@ -196,7 +201,7 @@ The message pool free-list is auto-sized to RAM/32 at startup, capped at 256 MiB
 | Health logs | `/dev/shm/urnetwork.log` | Survives process restarts, not host reboots (RAM-backed tmpfs) |
 | Important events | `/dev/shm/urnetwork-important.log` | Survives process restarts, not host reboots (RAM-backed tmpfs) |
 | Critical events | `~/.urnetwork/events.log` | Yes (1MB capped, auto-rotated) |
-| System journal | `journalctl -u urnetwork` | Yes |
+| System journal | `journalctl --user -u urnetwork` (drop `--user` for a system unit) | Yes |
 
 ### Log levels
 
@@ -238,7 +243,7 @@ tail -F /dev/shm/urnetwork.log
 
 | Symptom | Check |
 |---------|-------|
-| Provider won't start | `journalctl -u urnetwork -n 50` or `docker logs urnetwork` |
+| Provider won't start | `journalctl --user -u urnetwork -n 50` (drop `--user` for a system unit) or `docker logs urnetwork` |
 | Auth fails | `test -s ~/.urnetwork/jwt && echo present` — is it present and non-empty? (don't `cat` it — it's a credential) |
 | No traffic flowing | `urnet-tools proxy traffic` — are any proxies active? |
 | Proxies cycling up/down | Look for `[t]auth error` in the RAM log |
