@@ -125,6 +125,7 @@ func DefaultClientStrategySettings() *ClientStrategySettings {
 		DohSettings: DefaultDohSettings(),
 
 		HttpRateLimitSettings: DefaultHttpRateLimitSettings(),
+		HttpMaxConnsPerHost:   2,
 
 		HelloRetryTimeout: 5 * time.Second,
 
@@ -202,6 +203,13 @@ type ClientStrategySettings struct {
 	// its rate, a 429 (net_http_rate_limit.go). The limit is the process's,
 	// whichever strategy sends the request. Nil takes the defaults.
 	HttpRateLimitSettings *HttpRateLimitSettings
+
+	// HttpMaxConnsPerHost caps the connections each api client the strategy
+	// builds over net/http has to one host: dialing, in use and idle together
+	// (http.Transport.MaxConnsPerHost). Two connections: HTTP/2 carries every
+	// request on one, and the second is a spare. Non-positive leaves the
+	// connections uncapped, net/http's zero.
+	HttpMaxConnsPerHost int
 
 	MinNextConnectDelay time.Duration
 	MaxNextConnectDelay time.Duration
@@ -1056,7 +1064,13 @@ func (self *ClientStrategy) parallelEvalErr(ctx context.Context, eval func(ctx c
 }
 
 func (self *ClientStrategy) serialEval(ctx context.Context, eval func(ctx context.Context, dialer *clientDialer) *evalResult, helloEval func(ctx context.Context, dialer *clientDialer) *evalResult) *evalResult {
-	handleCtx, handleCancel := context.WithTimeout(ctx, self.settings.RequestTimeout)
+	return self.serialEvalWithTimeout(ctx, eval, helloEval, 0)
+}
+func (self *ClientStrategy) serialEvalWithTimeout(ctx context.Context, eval func(ctx context.Context, dialer *clientDialer) *evalResult, helloEval func(ctx context.Context, dialer *clientDialer) *evalResult, requestTimeout time.Duration) *evalResult {
+	if requestTimeout <= 0 {
+		requestTimeout = self.settings.RequestTimeout
+	}
+	handleCtx, handleCancel := context.WithTimeout(ctx, requestTimeout)
 	defer handleCancel()
 	// merge handleCtx with self.ctx
 	go HandleError(func() {
@@ -1203,6 +1217,9 @@ func (self *ClientStrategy) HttpParallel(request *http.Request) (*httpResult, er
 }
 
 func (self *ClientStrategy) HttpSerial(request *http.Request, helloRequest *http.Request) (*httpResult, error) {
+	return self.httpSerial(request, helloRequest, 0)
+}
+func (self *ClientStrategy) httpSerial(request *http.Request, helloRequest *http.Request, requestTimeout time.Duration) (*httpResult, error) {
 	// in this order:
 	// 1. try all dialers that previously worked sequentially
 	// 2. retest and expand dialers using get of the hello request.
@@ -1211,6 +1228,18 @@ func (self *ClientStrategy) HttpSerial(request *http.Request, helloRequest *http
 
 	eval := func(handleCtx context.Context, dialer *clientDialer) *evalResult {
 		httpClient := dialer.HttpClient()
+		if requestTimeout > 0 {
+			// Isolate the activation budget from pooled requests and hello probes.
+			owned := *httpClient
+			owned.Timeout = requestTimeout
+			if transport, ok := owned.Transport.(*http.Transport); ok {
+				private := transport.Clone()
+				private.ResponseHeaderTimeout = requestTimeout
+				owned.Transport = private
+				defer private.CloseIdleConnections()
+			}
+			httpClient = &owned
+		}
 		startDial := time.Now()
 		timing := &dialTiming{}
 		response, err := httpClientForRequest(httpClient, request).Do(timing.trace(handleCtx, request, startDial))
@@ -1256,7 +1285,7 @@ func (self *ClientStrategy) HttpSerial(request *http.Request, helloRequest *http
 		return newEvalResultFromHttpResponse(response, err)
 	}
 
-	result := self.serialEval(request.Context(), eval, helloEval)
+	result := self.serialEvalWithTimeout(request.Context(), eval, helloEval, requestTimeout)
 	if result == nil {
 		return nil, fmt.Errorf("Timeout.")
 	}
@@ -1664,6 +1693,9 @@ func (self *clientDialer) HttpClient() *http.Client {
 			// (net_tls.go clientHttpNextProtos). Without it the transport
 			// would speak http/1.1 into an h2-negotiated connection.
 			ForceAttemptHTTP2: true,
+			// a burst on a cold pool waits for the first connections instead of
+			// dialing one a request; HTTP/2 carries them all (HttpMaxConnsPerHost)
+			MaxConnsPerHost: self.settings.HttpMaxConnsPerHost,
 		}
 		self.httpClient = &http.Client{
 			Transport: transport,
@@ -2057,6 +2089,15 @@ func HttpPostWithStrategyRaw(
 	requestBodyBytes []byte,
 	byJwt string,
 ) ([]byte, error) {
+	return httpPostWithStrategyRaw(ctx, clientStrategy, requestUrl, requestBodyBytes, byJwt, 0)
+}
+func httpPostWithStrategyRaw(
+	ctx context.Context,
+	clientStrategy *ClientStrategy,
+	requestUrl string,
+	requestBodyBytes []byte,
+	byJwt string,
+	requestTimeout time.Duration) ([]byte, error) {
 	request, err := http.NewRequestWithContext(
 		ctx,
 		"POST",
@@ -2086,9 +2127,14 @@ func HttpPostWithStrategyRaw(
 		return nil, err
 	}
 
-	r, err := clientStrategy.HttpSerial(request, helloRequest)
+	sendTime := time.Now()
+	r, err := clientStrategy.httpSerial(request, helloRequest, requestTimeout)
 	if err != nil {
 		return nil, err
+	}
+	if clock := platformClockFromContext(ctx); clock != nil && r.response != nil {
+		// any answer, an error status too, is the platform's
+		clock.observeHttpDate(r.response.Header, sendTime, time.Now())
 	}
 
 	if http.StatusOK != r.response.StatusCode {

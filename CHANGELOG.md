@@ -6,6 +6,16 @@
 
 - **Three linked maps view in `urnet-tools top` Proxies heatmap.** Press `x` on the Overview page to toggle three linked maps (Health, IPv6 capability and UDP) that share one column-major group layout and one linked cursor across keyboard arrows and mouse hover. Digits `1` through `9` count affected members (`9` means nine or more), the detail line and `Enter`/click popup give exact counts and the proxy ID range, probe coverage shows decided vs unknown vs not-probed counts, dot motion and afterglow are disabled in the linked view so glyphs stay steady, narrow terminals fall back to a compact stacked or single-map layout with a note, older providers without IPv6 or UDP detail show the Health map with a one-line note, and `urnet-tools top --demo` now supplies synthetic proxy grid and detail data so the view can be previewed offline.
 
+- **Extender B5 probe attestation and reporter lifecycle in native providers.** Native providers run a process-lifetime `ExtenderNetworkClient` over the shared `extender_directory.json` store. Direct and proxied slots attach their own Ed25519 client key and live client JWT and keep direct and proxied probe paths separate. `ServeProbePeers` refuses peer checks before attachment and after shutdown starts, vouched peer retention keeps only room evictions and honors revocations (bounded at 256), and `ForgetGatedRecords` clears held and vouched gated keys.
+
+- **Whodis `ww.dev.` TLD support beside `ur.xyz.`.** DNS listeners, pump state, and extender records decode and accept `ww.dev.` alongside `ur.xyz.`.
+
+- **Platform clock measurement and API wiring.** `Id.Time()`, `BringYourApi.SetPlatformClock`, and `observeHttpDate` in `HttpPostWithStrategyRaw` track platform clock readings and wire them into `ConnectControl`.
+
+- **Low-memory tier caps when `SetMemoryBudget <= 32 MiB`.** Scales down `DmcaSecurityPolicySettings.MaxFlows` (4096 vs 65536), `ReceiveBufferSettings.MaxPeerSequenceCount` (40 vs 4096), `EncryptionSettings.MaxSessionCount` (32 vs 4096), and `StreamBufferSettings.MaxStreamSequenceCount` (16 vs 1024). Defaults at 64 MiB and above are unchanged.
+
+- **Configurable security stats destination cap.** `SecurityPolicyStatsSettings` (`DefaultSecurityPolicyStatsSettings`, `MemoryScaledCount(..., 128)`) bounds tracked destinations in `NewSecurityPolicyStatsCollector` and `MultiClientSettings`.
+
 - **The Windows installer creates a `provider.cmd` shim next to `urnetwork.exe`.** Typing `provider` in PowerShell or cmd now invokes `urnetwork.exe` in the same directory without needing admin rights, and survives updates. Existing non-urnetwork `provider.exe` or `provider.cmd` files are left untouched by both install and uninstall.
 
 - **The OpenBSD installer links `provider` into `/usr/local/bin` alongside `urnet-tools`.** `link_tool` now creates `/usr/local/bin/provider -> /usr/local/libexec/urnetwork-provider/bin/urnetwork` with the same not-a-symlink guard, leaving any real `provider` file untouched.
@@ -40,6 +50,8 @@
 
 ### Changed
 
+- **Idle send sequences for control, data lanes, and server-role traffic retire after 120s.** `ControlIdleTimeout`, `DataLaneIdleTimeout`, and `ServerIdleTimeout` default to 120s, matching the peer receive idle timeout so reopened sequences do not lose their first pack. Client-role lane zero keeps `IdleTimeout` (300s).
+
 - **Blocklist data refreshed.** The CFAA egress table holds 46,275 IPv4 and 473 IPv6 ranges, and the blocked host set holds 182,060 hosts (`4af285545e3`).
 
 - **The extender port status words are shorter.** `bound, platform status unknown` is now `bound, not confirmed`, `bound, accepted by the platform` is now `bound, accepted`, and `bound, left out by the platform (probe failed)` is now `bound, probe failed`. The old words were cut off in a narrow `top` panel. A newer `urnet-tools top` still colours the older wording as a warning.
@@ -47,6 +59,20 @@
 ### Fixed
 
 - **Proxy IPv6 and IPv6 UDP probes classify IPv4-only and non-IPv6-UDP proxies instead of leaving them `unknown`.** Stage 1 dials up to two IPv6 targets per pass and sends no data. IPv6 routing refusal (`0x03`, `0x04`, `0x08`) is `no` immediately. A SOCKS5 ruleset refusal (`0x02`) on both probe targets is confirmed against two unrelated IPv6 destinations: reachability of either is `yes`, refusal of both is `no`, and an inconclusive confirmation stays `unknown`. When both targets fail with a CONNECT-reply timeout, hang-up (EOF, reset or Windows `WSAECONNABORTED` 10053) or `0x01` general failure after a fresh IPv4 control proves the proxy forwards traffic, it pauses and runs a second full pass of up to two targets; a success on that pass overrides the negative and records `yes`, and `no` is recorded only if that pass also fails (otherwise `unknown`). Stage 2 tries `api6.ipify.org` with fallback to `ipv6.icanhazip.com`, caches AAAA lookups for 10 minutes, reuses a fresh IPv6 TCP exit for up to 6 hours, and bounds each address attempt to 6 seconds including the proxy dial while trying one address per host per round so a slow service cannot starve the fallback. Stages 1, 2 and 3 each get their own 15-second limit, bounded by the parent context and a 45-second cap. The IPv6 stage treats a cached IPv4 UDP verdict as live proof only while it is under 5 minutes old, rechecks that expiry at dispatch and at each decision, relaxes the STUN reply source-IP check to match the expected port and 96-bit transaction ID, and bounds each STUN host lookup so a slow lookup leaves time for the fallback. Stage 3 records `udp: no` when the proxy refused `UDP ASSOCIATE` (`0x02`, `0x07`, `0x08`), or when both IPv6 STUN servers completed unanswered requests over a working UDP relay after Stage 2 learned the IPv6 TCP exit and that exit is still fresh; other relay open errors do not skip Stage 3, local socket failures are not counted as server silence, and IPv6 STUN silence without a fresh TCP exit stays `unknown`. Re-probe intervals now back off for `yes` with `udp: unknown` (`1h -> 2h -> 4h -> 12h`) and `yes` with `udp: no` (`6h -> 12h -> 24h -> 72h`) instead of retrying hourly. On pools with many IPv4-only proxies, this is expected to move most `unknown` IPv6 counts to `no`, report real `udp: no` counts for IPv6 proxies without IPv6 UDP, and reduce background probe traffic.
+
+- **Installers check temporary space and extract only host binaries.** Linux, macOS, FreeBSD, OpenBSD, and Windows installers create a private work directory (honoring `TMPDIR`/`TEMP`), check free space against the measured release size (with a 1 GiB advisory), extract only the host's `provider` and `urnet-tools` binaries, and remove the work directory on exit.
+
+- **CFAA reputation feeds exclude well-known exempt endpoints.** `CfaaReputationExemptAddrs` and `security/main.go` subtract published resolvers and Telegram endpoints from generated reputation feeds.
+
+- **Non-blocking NAT send shards and per-protocol flow stats.** `LocalUserNat.runShard` sets `flowHandoffTimeout = 0` and uses `sendReportingFull` so one stalled upstream flow drops and counts in `LocalUserNatFlowStats` instead of blocking healthy flows on the same shard.
+
+- **Bounded contract close-report concurrency and twice-share hold.** Below 64 MiB memory target, `MaxConcurrentCloseReportSyncs` is 8 (unlimited at 64 MiB+); waiting close reports use lightweight `closeReportDelivery` records (`CloseReportQueueByteCount` 2 MiB scaled to 512 KiB floor); `CloseContractWithCheckpoint` never waits on callers; and `CreateContract` pauses while unretired reports reach `CloseReportHoldByteCount` (2x share).
+
+- **Encryption session capacity retires idle sessions instead of refusing new peers.** Reaching `MaxSessionCount` retires the least recently active idle, unreferenced, non-establishing session first.
+
+- **Per-host API connection cap, DoH cache cleanup, single interface dump, and dial-time carrier claims.** `HttpMaxConnsPerHost` defaults to 2; `DohCache.Close()` releases held dial owners and caches DoH and plain-DNS server lists once per cache; Linux and Android read interface tables with one address dump; and `PlatformTransportBudget` claims carrier budget only when dialing (supporting `SetWithheld`).
+
+- **Providers limit each authenticated remote client to 60 SMTP submission connections per rolling hour.** Refused connections do not count. The fixed table holds 1,024 clients and refuses a new client when full. Alternate submission ports follow the same encryption rules and limit. This line has no memory-ledger charge for the table.
 
 - **The ed25519 public key checks refuse small-order and non-canonical keys.** Extender records, transfer keys and the wire verifier now reject keys that can sign for any message and keys with a second encoding.
 

@@ -111,6 +111,8 @@ urnet-tools extender enable
 
 The role runs from the provider's direct slot, because only that slot's egress is this host's own address. Configured proxies do not prevent it, and a proxy can never be an extender: the platform would be dialing the proxy's address, where no part of this provider listens. Turning direct providing off (`urnet-tools direct off`) does stop it: the provider logs `[extender] off: direct providing is disabled` and carries on without the role. A proxied provider marks its platform connection, and the platform may count it at no head unit, capture-the-flag unit or extender unit. A bound proxy slot earns no pool share.
 
+Native providers also run a process-lifetime `ExtenderNetworkClient` over the shared `extender_directory.json` store for B5 latency probe attestation. Every authenticated direct or proxied slot attaches under its own Ed25519 client key and live client JWT, keeping direct and proxied probe paths separate. The extender role gates `ServeProbePeers` so peer checks are refused before attachment and after shutdown starts, retains vouched probe peers only on room eviction while honoring revocations (bounded at 256), and clears gated records via `ForgetGatedRecords`.
+
 ## Ports
 
 | Port | Role | Notes |
