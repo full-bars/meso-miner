@@ -150,7 +150,7 @@ docker pull ghcr.io/full-bars/meso-miner:latest
 </details>
 
 <details>
-<summary>🐋 Docker wrapper (optional, but recommended to control your container)</summary>
+<summary>🐋 Docker Wrapper (Optional but Recommended -- For docker deployments, install this to control and interact with your container)</summary>
 
 ```sh
 curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/install-urnet-docker.sh | sh
