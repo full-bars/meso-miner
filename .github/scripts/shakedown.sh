@@ -1363,34 +1363,48 @@ OLD_STABLE_VERSION="v2026.10.19-1075696970-meso"
 T_RELEASE_API="https://api.github.com/repos/full-bars/meso-miner/releases/tags/$OLD_STABLE_VERSION"
 T_PROVIDER_BIN="${T_PROVIDER_BIN:-/home/urnet/.local/share/urnetwork-provider/bin/urnetwork}"
 t_version() {
-  "$T_PROVIDER_BIN" --version 2>&1 | grep -m1 -oE 'v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso' || true
+  "$T_PROVIDER_BIN" --version 2>&1 | grep -m1 -oE 'v[0-9]{4}\.[0-9]+\.[0-9]+-[0-9]+-meso[^[:space:]]*' || true
 }
 if ! curl -fsS "$T_RELEASE_API" >/dev/null 2>&1; then
   echo "KNOWN-GAP: T: baseline release $OLD_STABLE_VERSION is unavailable or cannot be checked" | tee -a "$REPORT"
 else
-run_check "T: install known-older stable $OLD_STABLE_VERSION" timeout 300 urnet-tools update --tag "$OLD_STABLE_VERSION" -f 2>&1
-BIN_VER_OLD=$(t_version)
-echo "  binary after install of known-older stable: $BIN_VER_OLD" | tee -a "$REPORT"
-[ "$BIN_VER_OLD" = "$OLD_STABLE_VERSION" ] && ok "T: installed $OLD_STABLE_VERSION as the older-stable baseline" || bad "T: expected $OLD_STABLE_VERSION, got $BIN_VER_OLD"
-
-# GUARD: this bare update must never run FROM a pre-release, since
-# /releases/latest excludes pre-releases and would DOWNGRADE. It runs from
-# OLD_STABLE_VERSION (a real published stable), never from
-# EXPECTED_VERSION -- assert that construction rather than trust it
-# silently.
-if echo "$OLD_STABLE_VERSION" | grep -qE -- "-rc|-alpha|-beta"; then
-  bad "T: OLD_STABLE_VERSION ($OLD_STABLE_VERSION) is a pre-release -- the bare-update downgrade guard would be violated"
+T_BASELINE_OK=0
+if run_check "T: install known-older stable $OLD_STABLE_VERSION" timeout 300 urnet-tools update --tag "$OLD_STABLE_VERSION" -f 2>&1; then
+  BIN_VER_OLD=$(t_version)
+  echo "  binary after install of known-older stable: $BIN_VER_OLD" | tee -a "$REPORT"
+  if [ "$BIN_VER_OLD" = "$OLD_STABLE_VERSION" ]; then
+    ok "T: installed $OLD_STABLE_VERSION as the older-stable baseline"
+    T_BASELINE_OK=1
+  else
+    bad "T: expected $OLD_STABLE_VERSION, got $BIN_VER_OLD"
+  fi
 else
-  ok "T: bare update runs from a real stable, not a pre-release (downgrade guard satisfied by construction)"
+  BIN_VER_OLD=$(t_version)
+  echo "  binary after install of known-older stable: $BIN_VER_OLD" | tee -a "$REPORT"
 fi
 
-run_check "T: bare update (fetchLatestRelease leg)" timeout 300 urnet-tools update -f 2>&1
-BIN_VER_LATEST=$(t_version)
-echo "  binary after bare update: $BIN_VER_LATEST" | tee -a "$REPORT"
-if [ -n "$BIN_VER_LATEST" ] && [ "$BIN_VER_LATEST" != "$OLD_STABLE_VERSION" ]; then
-  ok "T: bare update resolved /releases/latest and moved forward ($OLD_STABLE_VERSION -> $BIN_VER_LATEST)"
+if [ "$T_BASELINE_OK" -eq 1 ]; then
+  # GUARD: this bare update must never run FROM a pre-release, since
+  # /releases/latest excludes pre-releases and would DOWNGRADE. It runs from
+  # OLD_STABLE_VERSION (a real published stable), never from
+  # EXPECTED_VERSION -- assert that construction rather than trust it
+  # silently.
+  if echo "$OLD_STABLE_VERSION" | grep -qE -- "-rc|-alpha|-beta"; then
+    bad "T: OLD_STABLE_VERSION ($OLD_STABLE_VERSION) is a pre-release -- the bare-update downgrade guard would be violated"
+  else
+    ok "T: bare update runs from a real stable, not a pre-release (downgrade guard satisfied by construction)"
+  fi
+
+  run_check "T: bare update (fetchLatestRelease leg)" timeout 300 urnet-tools update -f 2>&1
+  BIN_VER_LATEST=$(t_version)
+  echo "  binary after bare update: $BIN_VER_LATEST" | tee -a "$REPORT"
+  if [ -n "$BIN_VER_LATEST" ] && [ "$BIN_VER_LATEST" != "$OLD_STABLE_VERSION" ]; then
+    ok "T: bare update resolved /releases/latest and moved forward ($OLD_STABLE_VERSION -> $BIN_VER_LATEST)"
+  else
+    bad "T: bare update did not advance the version (still $BIN_VER_LATEST)"
+  fi
 else
-  bad "T: bare update did not advance the version (still $BIN_VER_LATEST)"
+  skip "T: bare update skipped because baseline $OLD_STABLE_VERSION was not installed exactly"
 fi
 
 # --- Old-tool coverage (kept as a separate, non-gating assertion) ----------
@@ -1456,7 +1470,7 @@ if [ -n "$T_BIN_VER_BEFORE_REPIN" ] && [ "$T_BIN_VER_BEFORE_REPIN" = "$EXPECTED_
   T_REPIN_OUT=$(timeout 300 urnet-tools update --tag "$EXPECTED_VERSION" -f 2>&1); T_REPIN_RC=$?
   echo "$T_REPIN_OUT" | tail -8 | sed 's/^/    | /' | tee -a "$REPORT"
   BIN_VER_REPINNED=$(t_version)
-  if [ "$T_REPIN_RC" -eq 0 ] && [ -n "$BIN_VER_REPINNED" ] && echo "$BIN_VER_REPINNED" | grep -qF "$EXPECTED_BASE"; then
+  if [ "$T_REPIN_RC" -eq 0 ] && [ -n "$BIN_VER_REPINNED" ] && [ "$BIN_VER_REPINNED" = "$EXPECTED_VERSION" ]; then
     skip "T: gated re-pin to $EXPECTED_BASE was a same-version no-op (provider already on $T_BIN_VER_BEFORE_REPIN); update path not exercised"
   else
     t1bad "T: same-version re-pin to $EXPECTED_BASE failed (exit $T_REPIN_RC, got $BIN_VER_REPINNED) -- later sections would test the wrong binary"
@@ -1464,7 +1478,7 @@ if [ -n "$T_BIN_VER_BEFORE_REPIN" ] && [ "$T_BIN_VER_BEFORE_REPIN" = "$EXPECTED_
 else
   run_check "T: re-pin to $EXPECTED_VERSION after fetchLatestRelease exercise" timeout 300 urnet-tools update --tag "$EXPECTED_VERSION" -f 2>&1
   BIN_VER_REPINNED=$(t_version)
-  if [ -n "$BIN_VER_REPINNED" ] && echo "$BIN_VER_REPINNED" | grep -qF "$EXPECTED_BASE"; then
+  if [ -n "$BIN_VER_REPINNED" ] && [ "$BIN_VER_REPINNED" = "$EXPECTED_VERSION" ]; then
     ok "T: re-pinned to $EXPECTED_BASE after fetchLatestRelease exercise ($BIN_VER_REPINNED)"
   else
     t1bad "T: re-pin to $EXPECTED_BASE failed after fetchLatestRelease exercise (got $BIN_VER_REPINNED) -- later sections would test the wrong binary"
