@@ -3443,6 +3443,13 @@ func provide(opts docopt.Opts) {
 			tlog("[control] failed to start control socket, urnet-tools will fall back to file-based overrides: %s\n", err)
 			connect.RecordError(connect.ErrorControl, "control socket failed to start")
 		} else {
+			// A Docker in-place execve successor completed its takeover
+			// at exec; stamp it now that this image bound the socket so
+			// the version reply can prove the handoff to update
+			// verification.
+			if os.Getenv(EnvHotSwapExec) == "1" {
+				markHotSwapTakeover()
+			}
 			// The hotswap commit point quiesces this socket so no command
 			// accepted after the audit flush can be lost in the parent's
 			// memory mid-handoff. The wrapper nils the closure on the way
@@ -4443,6 +4450,10 @@ func provide(opts docopt.Opts) {
 					setQuiesceHook(nil)
 				} else {
 					cleanupControlSocket = cleanup
+					// Takeover is complete and this process owns the
+					// socket: stamp it so the version reply proves the
+					// handoff to update verification.
+					markHotSwapTakeover()
 					// Same nil-out wrapper as the parent path: quiesce once,
 					// then this process's socket is no longer ours to remove.
 					setQuiesceHook(func() {
@@ -4536,6 +4547,25 @@ func provide(opts docopt.Opts) {
 				byJwt:          extenderJwt.Get,
 				clientStrategy: newExtenderActivationStrategy(proxyCtx),
 			})
+		}
+
+		// Every authenticated provider slot attests its own extender latency
+		// probes under its own client key and reports them under its own live
+		// client JWT (GEOMAP B5): the direct slot on the process network
+		// client, each proxied slot through its own paced runner over the
+		// shared directory and its own proxy strategy.
+		if keyManager := connectClient.ClientKeyManager(); keyManager != nil {
+			detachProbe := globalExtenderManager.AttachProviderProbe(&extenderProbeSlotInputs{
+				ctx:            proxyCtx,
+				slotKey:        identityKey,
+				direct:         proxySettings == nil,
+				clientId:       clientId,
+				sign:           keyManager.Sign,
+				apiUrl:         apiUrl,
+				byJwt:          extenderJwt.Get,
+				clientStrategy: clientStrategy,
+			})
+			defer detachProbe()
 		}
 
 		localUserNat := connect.NewLocalUserNat(proxyCtx, clientId.String(), bw, localUserNatSettings)

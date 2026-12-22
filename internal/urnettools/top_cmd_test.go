@@ -250,3 +250,19 @@ func TestCmdTopRejectsAnUnknownThemeBeforeOpeningTheScreen(t *testing.T) {
 		t.Fatalf("the screen must not be opened for a rejected theme, opened=%d", *opened)
 	}
 }
+
+// An explicitly empty --style is rejected whether passed as --style= or as a
+// separate empty argument, and the terminal is never taken over.
+func TestCmdTopRejectsEmptyStyleBeforeOpeningTheScreen(t *testing.T) {
+	for _, args := range [][]string{{"--style="}, {"--style", ""}} {
+		_, opened := stubTopCmd(t, true, []Provider{{Unit: "a", Running: true}}, errors.New("stop before drawing"))
+		t.Setenv("HOME", t.TempDir())
+		err := cmdTop(args)
+		if err == nil || !strings.Contains(err.Error(), "unknown style") {
+			t.Fatalf("cmdTop(%v) error = %v, want an unknown style error", args, err)
+		}
+		if *opened != 0 {
+			t.Fatalf("cmdTop(%v) opened the screen for an empty style", args)
+		}
+	}
+}

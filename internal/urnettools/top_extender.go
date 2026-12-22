@@ -118,6 +118,8 @@ func extenderBoxRowsForHeight(r ExtenderReading, now time.Time, ascii bool, maxR
 				} else {
 					value = "DOWN: " + text
 				}
+			} else if port.Error != "" {
+				value = "DOWN: " + port.Error
 			}
 		}
 		rows = append(rows, topExtenderRow{port.Name, value, level})
@@ -193,7 +195,7 @@ func extenderBoxRowsForHeight(r ExtenderReading, now time.Time, ascii bool, maxR
 }
 
 func extenderServedText(s ExtenderServed) string {
-	return fmt.Sprintf("%d 24h %d 7d %d all", s.Last24h, s.Last7d, s.Lifetime)
+	return fmt.Sprintf("%s 24h %s 7d %d all", extenderServedWindowText(s.Last24h, s.WindowsUnavailable), extenderServedWindowText(s.Last7d, s.WindowsUnavailable), s.Lifetime)
 }
 
 func (m *topModel) hasExtender() bool {

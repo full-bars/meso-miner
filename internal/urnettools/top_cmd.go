@@ -33,7 +33,27 @@ func cmdTop(args []string) error {
 	// --demo is hidden: it draws synthetic snapshots so the screen can be seen
 	// on a box with no provider. It is peeled off before the real parsers.
 	demo, args := stripDemoFlag(args)
-	interval, copyOnQuit, plain, theme, targetArgs, err := parseTopFlags(args)
+	var styleFlag string
+	styleSet := false
+	filteredArgs := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--style":
+			if i+1 >= len(args) {
+				return errors.New("--style needs a value, for example --style blend")
+			}
+			i++
+			styleFlag = args[i]
+			styleSet = true
+		case strings.HasPrefix(a, "--style="):
+			styleFlag = strings.TrimPrefix(a, "--style=")
+			styleSet = true
+		default:
+			filteredArgs = append(filteredArgs, a)
+		}
+	}
+	interval, copyOnQuit, plain, theme, targetArgs, err := parseTopFlags(filteredArgs)
 	if err != nil {
 		return err
 	}
@@ -120,6 +140,14 @@ func cmdTop(args []string) error {
 		}
 	}
 
+	if styleSet {
+		if id, ok := topStyleByName(styleFlag); ok {
+			m.viewStyle = id
+		} else {
+			return fmt.Errorf("unknown style %q (try one of: %s)", styleFlag, strings.Join(topStyleNames(), ", "))
+		}
+	}
+
 	m.copyOnQuit, m.copyPlain = copyOnQuit, plain
 	m.enableLogo(plain, copyOnQuit)
 	// The screen opens only after every check that can still fail, so an
@@ -133,12 +161,9 @@ func cmdTop(args []string) error {
 	src := topSourceFn()
 	if demo {
 		src = newDemoTopSource(time.Now)
-		// Fill the demo heatmap at typical terminal sizes so the visualization
-		// shows how a large proxy pool uses the available panel space.
-		cells := make([]proxyCell, 4400)
-		for i := range cells {
-			cells[i] = proxyCell{index: i, state: uint8(i % 5), bucket: uint8(i % 8), clients: uint8(i % 4)}
-		}
+		// Fill the demo heatmap from the same large synthetic pool the demo
+		// source serves, so the first frame and later fetches agree.
+		cells, _, _ := demoProxyPool()
 		m.applyProxyCells(m.gen, cells, nil)
 	}
 	if err := runTop(ctx, scr, m, src, topTick); err != nil {
@@ -228,4 +253,30 @@ func parseTopFlags(args []string) (interval time.Duration, copyOnQuit, plain boo
 		interval = d
 	}
 	return interval, copyOnQuit, plain, theme, rest, nil
+}
+
+// stripStyleFlag pulls --style <name> or --style=<name> out of args.
+func stripStyleFlag(args []string) (style string, rest []string, err error) {
+	sawStyle := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--style":
+			if i+1 >= len(args) {
+				return "", nil, errors.New("--style needs a value, for example --style blend")
+			}
+			i++
+			style = args[i]
+			sawStyle = true
+		case strings.HasPrefix(a, "--style="):
+			style = strings.TrimPrefix(a, "--style=")
+			sawStyle = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if sawStyle && style == "" {
+		return "", nil, errors.New("--style needs a value, for example --style blend")
+	}
+	return style, rest, nil
 }

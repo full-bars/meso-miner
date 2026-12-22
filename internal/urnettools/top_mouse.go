@@ -38,6 +38,7 @@ func (m *topModel) mouseHandle(ev tcellui.Event) topEffect {
 				m.rt.showing = false
 			}
 			m.panel = ""
+			m.panelScroll = 0
 		case ev.Action == tcellui.MouseWheel && m.panel == "goroutines" && m.rt.groups != nil:
 			dir := 1
 			if ev.Button == tcellui.MouseWheelUp {
@@ -50,14 +51,30 @@ func (m *topModel) mouseHandle(ev tcellui.Event) topEffect {
 	name := hitRegion(m.regions, ev.X, ev.Y)
 	switch ev.Action {
 	case tcellui.MouseMove:
-		m.proxyPopupAt(ev.X, ev.Y)
+		if m.proxyHeatmapLinked && len(m.proxyLinkedState.panes) > 0 {
+			if cx, cy, ok := m.linkedCellAt(ev.X, ev.Y); ok {
+				m.proxyLinkedCurX, m.proxyLinkedCurY = cx, cy
+			}
+		} else {
+			m.proxyPopupAt(ev.X, ev.Y)
+		}
 		m.hover = name
 		return topNone
 	case tcellui.MousePress:
 		if ev.Button != tcellui.MouseLeft {
 			return topNone
 		}
-		if m.proxyPopupAt(ev.X, ev.Y) {
+		if m.proxyHeatmapLinked && len(m.proxyLinkedState.panes) > 0 {
+			if cx, cy, ok := m.linkedCellAt(ev.X, ev.Y); ok {
+				m.proxyLinkedCurX, m.proxyLinkedCurY = cx, cy
+				m.openLinkedPopupAt(ev.X, ev.Y)
+				return topNone
+			}
+			if m.proxyPopup {
+				m.proxyPopup = false
+				return topNone
+			}
+		} else if m.proxyPopupAt(ev.X, ev.Y) {
 			return topNone
 		}
 		now := m.now()
@@ -149,6 +166,19 @@ func (m *topModel) mouseClick(name string, ev tcellui.Event) topEffect {
 		}
 	case "footer:mode":
 		m.toggleMouseMode()
+	case "footer:style":
+		m.cycleStyle(1)
+		m.saveSettings()
+	case "footer:now":
+		m.togglePanel("now")
+	case "footer:extender":
+		m.togglePanel("extender")
+	case "footer:internals":
+		m.togglePanel("internals")
+	case "footer:events":
+		m.togglePanel("events")
+	case "footer:resources":
+		m.togglePanel("resources")
 	}
 	return topNone
 }
@@ -239,5 +269,5 @@ func (m *topModel) drawHover(b *tui.Buffer) {
 // highlight and the proxy popup. The run loop redraws for a move only when it
 // changed, so a pointer drifting inside one region costs nothing.
 func (m *topModel) hoverSignature() string {
-	return fmt.Sprint(m.hover, "|", m.proxyPopup, m.proxyPopupX, m.proxyPopupY, m.proxyPopupIndices)
+	return fmt.Sprint(m.hover, "|", m.proxyPopup, m.proxyPopupX, m.proxyPopupY, m.proxyPopupIndices, "|", m.proxyHeatmapLinked, m.proxyLinkedCurX, m.proxyLinkedCurY)
 }

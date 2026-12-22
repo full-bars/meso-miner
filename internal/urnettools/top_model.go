@@ -96,6 +96,12 @@ type topInternalsSource interface {
 	FetchGoroutines(p Provider) (*GoroutineGroups, error)
 }
 
+// topProxyGridSource is the optional proxy grid and per-proxy detail feed.
+type topProxyGridSource interface {
+	FetchProxyCells(p Provider) ([]proxyCell, error)
+	FetchProxyCellDetail(p Provider) (map[int]ProxyCellDetail, error)
+}
+
 // topSourceFunc adapts a function to topSource.
 type topSourceFunc func(Provider) (*NodeSnapshot, error)
 
@@ -142,6 +148,14 @@ func (socketTopSource) FetchInternals(p Provider) (*NodeInternals, error) {
 
 func (socketTopSource) FetchGoroutines(p Provider) (*GoroutineGroups, error) {
 	return fetchGoroutines(p)
+}
+
+func (socketTopSource) FetchProxyCells(p Provider) ([]proxyCell, error) {
+	return fetchProxyCells(p)
+}
+
+func (socketTopSource) FetchProxyCellDetail(p Provider) (map[int]ProxyCellDetail, error) {
+	return fetchProxyCellDetail(p)
 }
 
 type topConn int
@@ -319,22 +333,33 @@ type topModel struct {
 	windowScaleB    topScale
 	windowScaleT    topScale
 
+	// viewStyle selects the visual layout for page 1 and pages 4, 5, 6 (default
+	// split; blend selects the Scoreboard + Stacks layout).
+	viewStyle   topStyleID
+	panelScroll int
+
 	// rt is the runtime (Internals) panel's state.
 	rt topRuntime
 
 	// proxyCells is the decoded proxy_cells grid payload and when it was
 	// fetched. The Proxies panel draws it as a heatmap when tall enough.
-	proxyCells            []proxyCell
-	proxyCellsAt          time.Time
-	proxyGlow             map[int]proxyGlowSample
-	proxyFlashes          map[int]time.Time
-	proxyAfterglowSeconds int
-	proxyMotion           string
-	proxyHeatmapStyle     heatmapStyle
-	proxyHeatmapIPv6      bool
-	proxyLayerFetch       bool
-	proxyTimeline         []proxyTimelineSample
-	proxyTimelineGroups   int
+	proxyCells                []proxyCell
+	proxyCellsAt              time.Time
+	proxyGlow                 map[int]proxyGlowSample
+	proxyFlashes              map[int]time.Time
+	proxyAfterglowSeconds     int
+	proxyMotion               string
+	proxyHeatmapStyle         heatmapStyle
+	proxyHeatmapView          heatmapView
+	proxyHeatmapIPv6          bool
+	proxyHeatmapLinked        bool
+	proxyHeatmapProbeCoverage bool
+	proxyLinkedCurX           int
+	proxyLinkedCurY           int
+	proxyLinkedState          linkedMapsState
+	proxyLayerFetch           bool
+	proxyTimeline             []proxyTimelineSample
+	proxyTimelineGroups       int
 	// remote shows the mirrored transfer chart in the graph band (key r), and
 	// remoteScales holds the easing state of each of its scales by group.
 	remote       bool
@@ -698,15 +723,21 @@ func (m *topModel) applyTraffic(gen int, lt *LiveTraffic, err error) {
 		// none, and a restarted window has no span yet, so `recent` says not ok.
 		if n := len(m.live.samples); n > 0 && m.live.samples[n-1].at != last {
 			if b, t, ok := m.live.recent(topZoomSpan); ok {
+				now := m.now()
 				if len(m.trafficHistory.billable) == 0 && m.snap != nil {
 					history := m.snap.Rate.HistoryBps
+					seedEnd := m.historyNewest(time.Second)
+					if seedEnd.IsZero() || seedEnd.After(now) {
+						seedEnd = now.Add(-time.Second)
+					}
 					for i, value := range history {
 						total := math.NaN()
 						if m.snap.Traffic != nil && i < len(m.snap.Traffic.TotalHistoryBps) {
 							total = m.snap.Traffic.TotalHistoryBps[i]
 						}
 						at := lt.AtUnixNano - int64(len(history)-i)*int64(time.Second)
-						m.trafficHistory.push(at, value, total)
+						stamp := seedEnd.Add(-time.Duration(len(history)-1-i) * time.Second)
+						m.trafficHistory.pushAt(at, stamp, value, total)
 						// The graphs draw the window from the same history, so
 						// a provider that has been up for a while fills the
 						// longer levels at once instead of from the first poll.
@@ -714,9 +745,9 @@ func (m *topModel) applyTraffic(gen int, lt *LiveTraffic, err error) {
 					}
 				}
 				if m.interval <= time.Second {
-					m.trafficHistory.pushColumn(lt.AtUnixNano, time.Duration(lt.AtUnixNano-last), b, t)
+					m.trafficHistory.pushColumn(lt.AtUnixNano, now, time.Duration(lt.AtUnixNano-last), b, t)
 				} else {
-					m.trafficHistory.pushSlot(lt.AtUnixNano, b, t)
+					m.trafficHistory.pushSlot(lt.AtUnixNano, now, b, t)
 				}
 				m.winRing.push(lt.AtUnixNano, time.Duration(lt.AtUnixNano-last), b, t)
 			}
@@ -805,7 +836,11 @@ func (m *topModel) apply(gen int, snap *NodeSnapshot, err error) {
 	if snap.Rate.HistoryIntervalSeconds > 0 {
 		historyInterval = time.Duration(snap.Rate.HistoryIntervalSeconds * float64(time.Second))
 	}
-	m.sampleClock.observe(now, snap.Rate.HistorySeq, historyInterval)
+	if snap.Rate.HistorySeq > 0 {
+		m.sampleClock.observe(now, snap.Rate.HistorySeq, historyInterval)
+	} else {
+		m.sampleClock.observeUnindexed(now, snap.Rate.HistoryBps, historyInterval)
+	}
 	if snap.Resources.CPUSeconds != nil {
 		at, exact := now, false
 		if ms := snap.Resources.CPUAtUnixMilli; ms != nil && *ms > 0 {
@@ -1078,7 +1113,9 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 	if eff, done := m.aboutHandle(ev); done {
 		return eff
 	}
+	popupWasOpen := false
 	if ev.Kind == tcellui.EventKey || ev.Kind == tcellui.EventRune {
+		popupWasOpen = m.proxyPopup
 		m.proxyPopup = false
 	}
 	if (m.menu || m.help || m.panel != "") && ev.Kind == tcellui.EventMouse && ev.Action == tcellui.MouseRelease {
@@ -1122,11 +1159,15 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			m.quit = true
 			return topQuit
 		case tcellui.KeyEsc:
+			if popupWasOpen {
+				return topNone
+			}
 			if m.panel != "" {
 				if m.panel == "goroutines" {
 					m.rt.showing = false
 				}
 				m.panel = ""
+				m.panelScroll = 0
 				return topNone
 			}
 			// Esc backs out of the help overlay first; it quits only from the
@@ -1135,8 +1176,41 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 				m.help = false
 				return topNone
 			}
+			if m.proxyHeatmapLinked {
+				m.proxyHeatmapLinked = false
+				m.proxyLinkedState = linkedMapsState{}
+				return topNone
+			}
 			m.quit = true
 			return topQuit
+		case tcellui.KeyLeft:
+			if pageKeys && m.proxyHeatmapLinked {
+				m.moveLinkedCursor(-1, 0)
+			}
+		case tcellui.KeyRight:
+			if pageKeys && m.proxyHeatmapLinked {
+				m.moveLinkedCursor(1, 0)
+			}
+		case tcellui.KeyUp:
+			if m.panel != "" {
+				m.scrollPopup(-1)
+				return topNone
+			}
+			if pageKeys && m.proxyHeatmapLinked {
+				m.moveLinkedCursor(0, -1)
+			}
+		case tcellui.KeyDown:
+			if m.panel != "" {
+				m.scrollPopup(1)
+				return topNone
+			}
+			if pageKeys && m.proxyHeatmapLinked {
+				m.moveLinkedCursor(0, 1)
+			}
+		case tcellui.KeyEnter:
+			if pageKeys && m.proxyHeatmapLinked && !popupWasOpen {
+				m.openLinkedPopupAt(m.proxyPopupRect.X, m.proxyPopupRect.Y)
+			}
 		case tcellui.KeyTab:
 			return m.selectProvider(1)
 		case tcellui.KeyBacktab:
@@ -1165,12 +1239,6 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			}
 			m.drag, m.lastPress = nil, topPress{}
 			m.about, m.help = true, false
-		case 'S':
-			// The scan keeps a key of its own so the family page can start
-			// one too.
-			if !m.overview && !m.help && !m.menu && m.panel == "" && m.drag == nil {
-				m.triggerProxyScan()
-			}
 		case 'm':
 			m.openMenu()
 		case 'K':
@@ -1206,14 +1274,17 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			}
 		case 'a':
 			m.panel = "alerts"
+			m.panelScroll = 0
 		case 'l', 'L':
 			// The banner is the only thing that offers the fix, so the key
 			// does nothing when lingering is on.
 			m.openLingerDialog()
 		case 'i':
 			m.panel = "gauges"
+			m.panelScroll = 0
 		case 'v':
 			m.panel = "carriers"
+			m.panelScroll = 0
 		// Like btop: + lengthens the update interval (slower), - shortens it.
 		case '+', '=':
 			m.stepInterval(1)
@@ -1242,6 +1313,7 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 				switch {
 				case m.panel == "goroutines":
 					m.panel, m.rt.showing = "", false
+					m.panelScroll = 0
 				case m.withInternals:
 					// The Internals panel is on screen: the list replaces its rows.
 					m.rt.showing = !m.rt.showing
@@ -1250,6 +1322,7 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 					// overlay like the alerts and the gauges. Without this the
 					// key flipped a hidden switch and nothing showed.
 					m.panel, m.rt.showing = "goroutines", true
+					m.panelScroll = 0
 				}
 				m.rt.gLast = time.Time{}
 			}
@@ -1270,6 +1343,46 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			if pageKeys && m.selectedPage().id == familyPageID {
 				m.familySplit = !m.familySplit
 			}
+		case 'V':
+			if !m.overview && !m.help && !m.menu && m.drag == nil {
+				m.cycleStyle(1)
+				m.saveSettings()
+			}
+		case 'N':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("now")
+			}
+		case 'X':
+			if !m.overview && !m.help && !m.menu {
+				if m.isBlendStyle() {
+					m.togglePanel("extender")
+				} else if pageKeys {
+					m.proxyHeatmapLinked = !m.proxyHeatmapLinked
+					if m.proxyHeatmapLinked {
+						m.proxyLayerFetch = true
+					} else {
+						m.proxyLinkedState = linkedMapsState{}
+					}
+				}
+			}
+		case 'I':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("internals")
+			}
+		case 'E':
+			if !m.overview && !m.help && !m.menu {
+				m.togglePanel("events")
+			}
+		case 'S':
+			if !m.overview && !m.help && !m.menu && m.drag == nil {
+				if m.isBlendStyle() || m.panel == "resources" {
+					m.togglePanel("resources")
+				} else if m.panel == "" {
+					// The scan keeps a key of its own so the family page can start
+					// one too.
+					m.triggerProxyScan()
+				}
+			}
 		case ']':
 			if pageKeys {
 				m.stepPage(1)
@@ -1282,7 +1395,17 @@ func (m *topModel) handle(ev tcellui.Event) topEffect {
 			if pageKeys {
 				m.proxyHeatmapIPv6 = !m.proxyHeatmapIPv6
 				if m.proxyHeatmapIPv6 {
+					m.proxyHeatmapProbeCoverage = false
 					m.proxyLayerFetch = true
+				}
+			}
+		case 'x':
+			if pageKeys {
+				m.proxyHeatmapLinked = !m.proxyHeatmapLinked
+				if m.proxyHeatmapLinked {
+					m.proxyLayerFetch = true
+				} else {
+					m.proxyLinkedState = linkedMapsState{}
 				}
 			}
 		default:
@@ -1343,6 +1466,8 @@ func (m *topModel) selectProviderIndex(i int) topEffect {
 	m.trafficOK, m.trafficBusy, m.lastTraffic = true, false, time.Time{}
 	m.proxyCells, m.proxyCellsAt = nil, time.Time{}
 	m.proxyHeatmapHits = nil
+	m.proxyLinkedState = linkedMapsState{}
+	m.proxyLinkedCurX, m.proxyLinkedCurY = 0, 0
 	m.proxyGlow = nil
 	m.proxyDetail = nil
 	m.proxyDetailAt = time.Time{}

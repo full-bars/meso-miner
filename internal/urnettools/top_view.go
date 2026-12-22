@@ -62,8 +62,10 @@ const (
 func (m *topModel) render(b *tui.Buffer) {
 	m.sonarVisible = false
 	m.heatmapVisible = false
+	m.proxyLinkedState = linkedMapsState{}
 	m.regions = m.regions[:0]
 	m.proxyGridW, m.proxyGridH = 0, 0
+	m.proxyHeatmapHits = nil
 	m.compact = false
 	if m.splashActive(b.Rect()) {
 		// The splash is the whole frame. The polls run behind it as usual.
@@ -103,7 +105,11 @@ func (m *topModel) render(b *tui.Buffer) {
 	}
 	m.drawFrame(b)
 	if m.proxyPopup {
-		m.drawProxyPopup(b)
+		if m.proxyHeatmapLinked && len(m.proxyLinkedState.panes) > 0 {
+			m.drawLinkedProxyPopup(b)
+		} else {
+			m.drawProxyPopup(b)
+		}
 	}
 	if m.panel != "" {
 		m.drawDetails(b)
@@ -175,7 +181,7 @@ func (m *topModel) drawFrame(b *tui.Buffer) {
 	m.drawFooter(b.Sub(footer))
 	// The footer hints are clickable: record one region per hint that is on
 	// the row. While a message holds the row there are no hints to click.
-	for _, p := range footerHintPlaces(footer, m.footerHints()) {
+	for _, p := range m.footerPlaces(footer) {
 		if p.rect.W > 0 {
 			m.record(p.hint.name, p.rect)
 		}
@@ -188,6 +194,10 @@ func (m *topModel) drawFrame(b *tui.Buffer) {
 // drawDashboard is page 1: the layout every earlier version of top drew. It
 // paints inside content and records its hit regions in absolute cells.
 func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
+	if m.isBlendStyle() {
+		m.drawBlendDashboard(b, content)
+		return
+	}
 	th := m.theme
 	sideW := m.sideCols(content.W)
 	cols := tui.SplitCols(content, tui.Flex(1), tui.Fixed(sideW))
@@ -318,8 +328,14 @@ func (m *topModel) drawDashboard(b *tui.Buffer, content tui.Rect) {
 		m.drawRemote(box(remoteArea, "remote", "Traffic"))
 	}
 	proxiesTitle := "Proxies"
-	if _, _, gridOK := m.proxiesGridLayout(max(0, left[1].W-2), max(0, left[1].H-2)); m.proxyHeatmapIPv6 && gridOK {
-		proxiesTitle = "Proxies [IPv6]"
+	if _, _, gridOK := m.proxiesGridLayout(max(0, left[1].W-2), max(0, left[1].H-2)); gridOK {
+		if m.proxyHeatmapLinked {
+			proxiesTitle = "Proxies [Linked]"
+		} else if m.proxyHeatmapProbeCoverage {
+			proxiesTitle = "Proxies [Probe coverage]"
+		} else if m.proxyHeatmapIPv6 {
+			proxiesTitle = "Proxies [IPv6]"
+		}
 	}
 	m.drawProxies(box(left[1], "proxies", proxiesTitle))
 	m.proxyPopupRect = tui.Rect{X: left[1].X + 1, Y: left[1].Y + 1, W: max(0, left[1].W-2), H: max(0, left[1].H-2)}
@@ -435,7 +451,7 @@ func (m *topModel) drawFooter(f *tui.Buffer) {
 	if m.noticeActive() {
 		return
 	}
-	places := footerHintPlaces(f.Rect(), m.footerHints())
+	places := m.footerPlaces(f.Rect())
 	end := 0
 	for _, p := range places {
 		f.Put(p.hint.label, p.rect.X, p.rect.Y, m.hoverStyle(p.hint.name, m.theme.Dim))
@@ -992,6 +1008,15 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 	// Grid mode: the provider feeds proxy_cells and the box is tall enough.
 	if gridH, extra, ok := m.proxiesGridLayout(b.Width(), b.Height()); ok {
 		m.heatmapVisible = true
+		scanRunning := m.snap != nil && m.snap.Proxies.Scan != nil && m.snap.Proxies.Scan.Running
+		if m.proxyHeatmapLinked && !scanRunning {
+			m.drawProxyLinkedMaps(b)
+			return
+		}
+		if m.proxyHeatmapProbeCoverage && !scanRunning {
+			m.drawProbeCoverage(b, true)
+			return
+		}
 		if extra == 0 {
 			m.drawProxyHeatmap(b)
 		} else if m.proxyHeatmapIPv6 {
@@ -1007,6 +1032,11 @@ func (m *topModel) drawProxies(b *tui.Buffer) {
 				m.drawIPv6ProxyCoverage(b, curY)
 			}
 		}
+		return
+	}
+	if m.proxyHeatmapProbeCoverage {
+		m.heatmapVisible = false
+		m.drawProbeCoverage(b, false)
 		return
 	}
 	p := m.snap.Proxies
@@ -1498,16 +1528,15 @@ func (m *topModel) drawInternals(b *tui.Buffer) {
 // follows the larger side so a long-running node stays inside the panel at TiB
 // scale instead of truncating the unit off the end of the value.
 func topBytePair(one, all uint64) string {
-	unit, scale := "B", float64(1)
-	switch {
-	case all >= 1<<40:
-		unit, scale = "TiB", 1<<40
-	case all >= 1<<30:
-		unit, scale = "GiB", 1<<30
-	case all >= 1<<20:
-		unit, scale = "MiB", 1<<20
-	case all >= 1<<10:
-		unit, scale = "KiB", 1<<10
+	base := tui.UnitBase()
+	units := []string{"B", "KiB", "MiB", "GiB", "TiB"}
+	if tui.DecimalUnits() {
+		units = []string{"B", "kB", "MB", "GB", "TB"}
+	}
+	scale, unit := float64(1), units[0]
+	for i := 1; i < len(units) && float64(all) >= scale*base; i++ {
+		scale *= base
+		unit = units[i]
 	}
 	return fmt.Sprintf("%.1f/%.1f %s", float64(one)/scale, float64(all)/scale, unit)
 }
@@ -1619,13 +1648,14 @@ var helpLines = []string{
 	"q, Esc, Ctrl-C   quit                    Tab, Shift-Tab   next or previous provider",
 	"]  [             next or previous page   1 - 9, 0         go to a page",
 	"h                toggle Proxies heatmap between health and IPv6",
+	"x                toggle three linked maps (health, IPv6, UDP; arrows move, Enter popup)",
 	"p                show or hide page tabs   t  cycle graph history: 10m, 1h, 24h",
 	"s                IPv4 / IPv6 page: switch between one combined chart and one chart per family",
 	"+  -             change refresh interval, down to 100ms",
 	"w  W             graph time scale: 10s, 1m, 5m, 15m",
 	"r                show or hide the mirrored Traffic transfer chart",
 	"u                switch units between GiB (binary) and GB (decimal)",
-	"m                menu: color theme, graph style and heatmap style",
+	"m                menu: theme, graph style, heatmap style, view (health/IPv6/linked/coverage)",
 	"K                mouse mode, or keyboard mode to select text",
 	"c                copy the screen to the clipboard",
 	"S                start a UDP and IPv6 capability scan on the selected provider",
@@ -1636,10 +1666,11 @@ var helpLines = []string{
 	"A                about and h3:<mode> tag details   ?  show or hide this help",
 	"Grid state: up green (UDP ok bright, unch mid, no UDP lime), dead slate.",
 	"Connecting/dropped blue, parked dim. Green brightness is throughput.",
-	"IPv6 layer (h): yes+UDP blue, unch mid blue, no UDP lime, no gray, unk navy.",
+	"IPv6 layer (h): yes+UDP leaf green, unch green, no UDP amber, no blue, unk slate.",
 	"A bright dot fades after recent traffic. proxy.afterglow_seconds sets the time.",
 	"One dot is one proxy. A cell has upper and lower dots.",
 	"Groups show the worst state. Hover or click for addresses.",
+	"Linked maps (x): 1-9+ counts, steady cells. Shared location does not prove shared identity.",
 	"Mono/colorblind: health uses blocks (worst style); IPv6 uses 6 v ! . ? x symbols.",
 	"Colorblind uses bold and dim. Hover for each state.",
 	"Heatmap styles: Glow, Aurora, Sonar, Locality, Blocks, Timeline. ASCII uses symbols.",
@@ -1647,15 +1678,16 @@ var helpLines = []string{
 }
 
 // helpText is the key reference the ? overlay shows, less the copy line when
-// this view has no clipboard to copy to.
+// this view has no clipboard to copy to. In blend style S opens the Resources
+// popup, so the capability scan is named through the menu instead.
 func (m *topModel) helpText() []string {
-	if m.clip != nil {
-		return helpLines
-	}
 	out := make([]string, 0, len(helpLines))
 	for _, l := range helpLines {
-		if strings.HasPrefix(l, "c ") {
+		if strings.HasPrefix(l, "c ") && m.clip == nil {
 			continue
+		}
+		if strings.HasPrefix(l, "S ") && m.isBlendStyle() {
+			l = "S                toggle the Resources popup (capability scan: m menu)"
 		}
 		out = append(out, l)
 	}

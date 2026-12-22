@@ -1,0 +1,412 @@
+package urnettools
+
+import (
+	"math"
+	"sort"
+	"time"
+
+	"github.com/urnetwork/connect/internal/tui"
+)
+
+var (
+	blendBlockRunes = [8]rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
+	blendASCIIRunes = [8]rune{'.', '.', '-', '-', '=', '=', '#', '#'}
+)
+
+// blendSeriesData holds one directional series (total or billable, upload or
+// download) with optional IPv4/IPv6 splits and 3-minute summary figures.
+type blendSeriesData struct {
+	label       string
+	nowTotal    float64
+	nowV4       float64
+	nowV6       float64
+	histTotal   []float64
+	histV4      []float64
+	histV6      []float64
+	hasV6       bool
+	intervalSec float64
+	// newest is the sample-clock time of the last history sample. Bucketing
+	// places samples against the display clock from it, so a stalled provider
+	// ages left instead of staying pinned to the right edge.
+	newest time.Time
+
+	peak       float64
+	peakAgeSec int
+	mean       float64
+	last30Mean float64
+	last30Peak float64
+	p95        float64
+	volTotal   float64 // bytes over the 3m window
+	volV4      float64
+	volV6      float64
+}
+
+// computeBlendStats fills the 3-minute summary metrics on s from its history.
+func computeBlendStats(s *blendSeriesData, windowSec int, now time.Time) {
+	if s.intervalSec <= 0 {
+		s.intervalSec = 1
+	}
+	s.peak = 0
+	s.peakAgeSec = 0
+	s.mean = 0
+	s.last30Mean = 0
+	s.last30Peak = 0
+	s.p95 = 0
+	s.volTotal = 0
+	s.volV4 = 0
+	s.volV6 = 0
+	n := len(s.histTotal)
+	winSamples := int(math.Round(float64(windowSec) / s.intervalSec))
+	if winSamples < 1 {
+		winSamples = 1
+	}
+	n30 := int(math.Round(30.0 / s.intervalSec))
+	if n30 < 1 {
+		n30 = 1
+	}
+	start := max(0, n-winSamples)
+	interval := time.Duration(s.intervalSec * float64(time.Second))
+	// Expire samples that have left each window, as bucketBlendSeries does,
+	// so a stalled provider does not keep its old stats forever. The newest
+	// sample is dated from s.newest; a zero clock keeps the count-only window.
+	timed := !s.newest.IsZero() && !now.IsZero() && interval > 0
+	// The live rate belongs to the same snapshot clock as the newest sample.
+	// It counts as a peak only while that observation is still inside the
+	// window, and its age includes the time since the snapshot arrived.
+	nowTotal := max(s.nowTotal, 0)
+	nowAgeSec := 0.0
+	nowFresh := true
+	if timed {
+		elapsed := now.Sub(s.newest)
+		if elapsed > time.Duration(winSamples)*interval {
+			nowFresh = false
+		} else if elapsed > 0 {
+			nowAgeSec = elapsed.Seconds()
+		}
+	}
+	if n == 0 {
+		if nowFresh {
+			s.peak = nowTotal
+			if s.peak > 0 {
+				s.peakAgeSec = int(math.Round(nowAgeSec))
+			}
+		}
+		return
+	}
+	if timed {
+		windowStart := now.Add(-time.Duration(winSamples) * interval)
+		for start < n {
+			at := s.newest.Add(-time.Duration(n-1-start) * interval)
+			if !at.Before(windowStart) {
+				break
+			}
+			start++
+		}
+	}
+	win := s.histTotal[start:]
+
+	var sum, sum30, sumV4, sumV6 float64
+	start30 := max(0, len(win)-n30)
+	if timed {
+		window30Start := now.Add(-time.Duration(n30) * interval)
+		for start30 < len(win) {
+			idx := start + start30
+			at := s.newest.Add(-time.Duration(n-1-idx) * interval)
+			if !at.Before(window30Start) {
+				break
+			}
+			start30++
+		}
+	}
+
+	sorted := make([]float64, len(win))
+	peakIdx := len(win) - 1
+	for i, v := range win {
+		if v < 0 {
+			v = 0
+		}
+		sorted[i] = v
+		sum += v
+		if v >= s.peak {
+			s.peak = v
+			peakIdx = i
+		}
+		if i >= start30 {
+			sum30 += v
+			if v > s.last30Peak {
+				s.last30Peak = v
+			}
+		}
+		if s.hasV6 {
+			idx := start + i
+			v4, v6 := blendSampleSplit(s.histTotal, s.histV4, s.histV6, idx)
+			sumV4 += v4
+			sumV6 += v6
+		}
+	}
+	if nowFresh && nowTotal > s.peak {
+		s.peak = nowTotal
+		s.peakAgeSec = int(math.Round(nowAgeSec))
+	} else if len(win) > 0 {
+		age := float64(len(win)-1-peakIdx) * s.intervalSec
+		if timed {
+			if elapsed := now.Sub(s.newest).Seconds(); elapsed > 0 {
+				age += elapsed
+			}
+		}
+		s.peakAgeSec = int(math.Round(age))
+	}
+	if len(win) > 0 {
+		s.mean = sum / float64(len(win))
+		s.volTotal = sum * s.intervalSec
+		if s.hasV6 {
+			s.volV4 = sumV4 * s.intervalSec
+			s.volV6 = sumV6 * s.intervalSec
+		}
+		sort.Float64s(sorted)
+		p95Idx := int(math.Ceil(0.95*float64(len(sorted)))) - 1
+		p95Idx = max(0, min(p95Idx, len(sorted)-1))
+		s.p95 = sorted[p95Idx]
+	}
+	count30 := len(win) - start30
+	if count30 > 0 {
+		s.last30Mean = sum30 / float64(count30)
+	}
+}
+
+// blendSampleSplit reads one index's v4 and v6 values safely, clamping negatives.
+func blendSampleSplit(total, v4s, v6s []float64, idx int) (v4, v6 float64) {
+	if idx >= 0 && idx < len(v4s) && v4s[idx] > 0 {
+		v4 = v4s[idx]
+	}
+	if idx >= 0 && idx < len(v6s) && v6s[idx] > 0 {
+		v6 = v6s[idx]
+	}
+	// When v4 history is shorter or missing but total and v6 exist, derive v4.
+	if v4 == 0 && idx >= 0 && idx < len(total) && total[idx] > v6 {
+		v4 = total[idx] - v6
+	}
+	return v4, v6
+}
+
+// bucketBlendSeries maps history samples into cols time buckets ending at
+// now. newest is the sample-clock time of the last sample and interval its
+// spacing; each sample is dated back from newest and dropped once it leaves
+// the window, so a stalled provider's curve moves left and leaves the
+// unsampled interval empty. Each column takes the busiest sample in its
+// bucket (highest total rate) and keeps the v4/v6 split from that same sample.
+func bucketBlendSeries(histTotal, histV4, histV6 []float64, hasV6 bool, cols, windowSamples int, newest, now time.Time, interval time.Duration) (bTotal, bV4, bV6 []float64) {
+	if cols <= 0 {
+		return nil, nil, nil
+	}
+	bTotal = make([]float64, cols)
+	if hasV6 {
+		bV4 = make([]float64, cols)
+		bV6 = make([]float64, cols)
+	}
+	n := len(histTotal)
+	if n == 0 || windowSamples <= 0 || interval <= 0 {
+		return bTotal, bV4, bV6
+	}
+	window := time.Duration(windowSamples) * interval
+	if window <= 0 {
+		return bTotal, bV4, bV6
+	}
+	windowStart := now.Add(-window)
+	for idx := 0; idx < n; idx++ {
+		at := newest.Add(-time.Duration(n-1-idx) * interval)
+		if at.Before(windowStart) {
+			continue
+		}
+		x := int(math.Floor(float64(at.Sub(windowStart)) / float64(window) * float64(cols)))
+		if x < 0 {
+			x = 0
+		}
+		if x >= cols {
+			x = cols - 1
+		}
+		tot := histTotal[idx]
+		if tot < 0 {
+			tot = 0
+		}
+		var v4, v6 float64
+		if hasV6 {
+			v4, v6 = blendSampleSplit(histTotal, histV4, histV6, idx)
+			if v4+v6 > tot {
+				tot = v4 + v6
+			}
+		}
+		if tot <= 0 || tot <= bTotal[x] {
+			continue
+		}
+		bTotal[x] = tot
+		if hasV6 {
+			bV4[x] = v4
+			bV6[x] = v6
+		}
+	}
+	return bTotal, bV4, bV6
+}
+
+// drawBlendStackedGraph paints a Stacks-style stacked two-colour bar chart into
+// b, plus a separate 1-row thin IPv6 strip at the bottom of b on its own scale.
+//
+// Invariants when hasV6 is true:
+//  1. IPv4 is drawn at the bottom (#508CEE) and IPv6 is drawn on top (#C1F28C).
+//  2. Whenever bV6[x] > 0, IPv6 occupies at least one visible cell in v6Style
+//     in the stacked area (never hidden under dominant IPv4).
+//  3. Whenever b.Height() >= 2, the bottom row is a dedicated thin IPv6 strip
+//     scaled strictly to max(bV6), showing at least a 1/8 block whenever bV6[x] > 0.
+//
+// When hasV6 is false (provider snapshot has nil IPv6 counters), the full height
+// draws combined rates in fallbackStyle with no IPv6 cells and no IPv6 strip.
+func drawBlendStackedGraph(b *tui.Buffer, bTotal, bV4, bV6 []float64, hasV6 bool, peak float64, v4Style, v6Style, fallbackStyle tui.Style, ascii bool) {
+	w, h := b.Width(), b.Height()
+	if w <= 0 || h <= 0 || len(bTotal) == 0 {
+		return
+	}
+	cols := min(w, len(bTotal))
+	if peak <= 0 {
+		for x := 0; x < cols; x++ {
+			if bTotal[x] > peak {
+				peak = bTotal[x]
+			}
+		}
+	}
+	if peak <= 0 {
+		return
+	}
+
+	blocks := blendBlockRunes
+	fullRune := '█'
+	v4Char := '█'
+	v6Char := '█'
+	if ascii {
+		blocks = blendASCIIRunes
+		fullRune = '#'
+		v4Char = '#'
+		v6Char = '+'
+	}
+
+	if !hasV6 {
+		for x := 0; x < cols; x++ {
+			tot := bTotal[x]
+			if tot <= 0 {
+				continue
+			}
+			eighths := int(math.Round((tot / peak) * float64(h*8)))
+			if eighths < 1 {
+				eighths = 1
+			}
+			if eighths > h*8 {
+				eighths = h * 8
+			}
+			full := eighths / 8
+			rem := eighths % 8
+			for i := 0; i < full; i++ {
+				b.Set(x, h-1-i, tui.Cell{Rune: fullRune, Style: fallbackStyle})
+			}
+			if rem > 0 && full < h {
+				b.Set(x, h-1-full, tui.Cell{Rune: blocks[rem-1], Style: fallbackStyle})
+			}
+		}
+		return
+	}
+
+	// Reserve the bottom row for the dedicated thin IPv6 strip when h >= 2.
+	stackH := h
+	stripY := -1
+	if h >= 2 {
+		stackH = h - 1
+		stripY = h - 1
+	}
+
+	maxV6 := 0.0
+	for x := 0; x < cols; x++ {
+		if x < len(bV6) && bV6[x] > maxV6 {
+			maxV6 = bV6[x]
+		}
+	}
+
+	for x := 0; x < cols; x++ {
+		tot := bTotal[x]
+		v4 := 0.0
+		v6 := 0.0
+		if x < len(bV4) {
+			v4 = max(bV4[x], 0)
+		}
+		if x < len(bV6) {
+			v6 = max(bV6[x], 0)
+		}
+		if v4+v6 > tot {
+			tot = v4 + v6
+		}
+		if tot <= 0 {
+			continue
+		}
+
+		if v6 <= 0 {
+			// Pure IPv4 column: sub-cell precision in v4Style.
+			eighths := int(math.Round((tot / peak) * float64(stackH*8)))
+			if eighths < 1 {
+				eighths = 1
+			}
+			if eighths > stackH*8 {
+				eighths = stackH * 8
+			}
+			full := eighths / 8
+			rem := eighths % 8
+			for i := 0; i < full; i++ {
+				b.Set(x, stackH-1-i, tui.Cell{Rune: v4Char, Style: v4Style})
+			}
+			if rem > 0 && full < stackH {
+				b.Set(x, stackH-1-full, tui.Cell{Rune: blocks[rem-1], Style: v4Style})
+			}
+		} else {
+			// Mixed or pure IPv6 column: guarantee at least 1 visible cell in
+			// v6Style on top of IPv4 whenever v6 > 0.
+			totalCells := int(math.Round((tot / peak) * float64(stackH)))
+			if totalCells < 1 {
+				totalCells = 1
+			}
+			if totalCells > stackH {
+				totalCells = stackH
+			}
+			v6Cells := int(math.Round((v6 / tot) * float64(totalCells)))
+			if v6Cells < 1 {
+				v6Cells = 1
+			}
+			if v6Cells > stackH {
+				v6Cells = stackH
+			}
+			v4Cells := totalCells - v6Cells
+			if v4 > 0 && v4Cells < 0 {
+				v4Cells = 0
+			}
+			if v4Cells+v6Cells > stackH {
+				v4Cells = max(0, stackH-v6Cells)
+			}
+			for i := 0; i < v4Cells; i++ {
+				b.Set(x, stackH-1-i, tui.Cell{Rune: v4Char, Style: v4Style})
+			}
+			for i := 0; i < v6Cells; i++ {
+				y := stackH - 1 - v4Cells - i
+				if y >= 0 {
+					b.Set(x, y, tui.Cell{Rune: v6Char, Style: v6Style})
+				}
+			}
+		}
+
+		// Thin IPv6 strip on its own scale (maxV6).
+		if stripY >= 0 && v6 > 0 && maxV6 > 0 {
+			lvl := int(math.Ceil((v6 / maxV6) * 8.0))
+			if lvl < 1 {
+				lvl = 1
+			}
+			if lvl > 8 {
+				lvl = 8
+			}
+			b.Set(x, stripY, tui.Cell{Rune: blocks[lvl-1], Style: v6Style})
+		}
+	}
+}
