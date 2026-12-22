@@ -4,7 +4,7 @@
 
 - **Advertised receive window follows the RX budget root live limit.** `ReceiveBufferSettings.AdvertisedReceiveWindowRootFloorByteCount` (default 16 KiB) scales the advertised receive window by the root budget share, bounded below by that floor, and the ACK worker resends the current advertisement when a budget resize changes it.
 
-- **Forward sequences are capped with idle reclaim.** `ForwardBufferSettings.MaxSequenceCount` defaults to 4096 (40 on the low-memory tier) and bounds live forward sequences. A frame to a new destination at the cap waits within its timeout while the least recently active idle sequence retires, then is refused like a full channel; sequences idle past `IdleTimeout` retire on their own.
+- **Forward sequences are capped with idle reclaim.** `ForwardBufferSettings.MaxSequenceCount` defaults to the peer-slot limit (4096 to 32768, scaled by RAM; 40 on the low-memory tier) and bounds live forward sequences. A frame to a new destination at the cap waits within its timeout while the least recently active idle sequence retires, then is refused like a full channel; sequences idle past `IdleTimeout` retire on their own.
 
 - **Always-use-extenders strategy option.** `ClientStrategy.SetAlwaysUseExtenders(true)` restricts strategy and platform dials to extender dialers, waits on H3 until an extender path is named, reads the extender hint through an extender, closes pooled connections and re-dials live platform transports when enabled, and exposes `ExtenderUnreachableMonitor`. The default remains off.
 
@@ -20,7 +20,7 @@
 
 - **Platform clock measurement and API wiring.** `Id.Time()`, `BringYourApi.SetPlatformClock`, and `observeHttpDate` in `HttpPostWithStrategyRaw` track platform clock readings and wire them into `ConnectControl`.
 
-- **Low-memory tier caps when `SetMemoryBudget <= 32 MiB`.** Scales down `DmcaSecurityPolicySettings.MaxFlows` (4096 vs 65536), `ReceiveBufferSettings.MaxPeerSequenceCount` (40 vs 4096), `EncryptionSettings.MaxSessionCount` (32 vs 4096), and `StreamBufferSettings.MaxStreamSequenceCount` (16 vs 1024). Defaults at 64 MiB and above are unchanged.
+- **Low-memory tier caps when `SetMemoryBudget <= 32 MiB`.** Scales down `DmcaSecurityPolicySettings.MaxFlows` (4096 vs 65536), `ReceiveBufferSettings.MaxPeerSequenceCount` (40 vs the peer-slot limit, 4096 to 32768 scaled by RAM), `EncryptionSettings.MaxSessionCount` (32 vs the peer-slot limit, 4096 to 32768 scaled by RAM), and `StreamBufferSettings.MaxStreamSequenceCount` (16 vs 1024). Defaults at 64 MiB and above are unchanged.
 
 - **Configurable security stats destination cap.** `SecurityPolicyStatsSettings` (`DefaultSecurityPolicyStatsSettings`, `MemoryScaledCount(..., 128)`) bounds tracked destinations in `NewSecurityPolicyStatsCollector` and `MultiClientSettings`.
 
@@ -58,7 +58,7 @@
 
 ### Changed
 
-- **Idle send sequences for control, data lanes, and server-role traffic retire after 120s.** `ControlIdleTimeout`, `DataLaneIdleTimeout`, and `ServerIdleTimeout` default to 120s, matching the peer receive idle timeout so reopened sequences do not lose their first pack. Client-role lane zero keeps `IdleTimeout` (300s).
+- **Idle send sequences for control, server-role and nonzero logical data lanes retire after 120s.** `ControlIdleTimeout`, `DataLaneIdleTimeout`, and `ServerIdleTimeout` default to 120s, matching the peer receive idle timeout so reopened sequences do not lose their first pack. This fork has no logical data lanes yet, so client-role sends use lane zero and keep `IdleTimeout` (300s).
 
 - **Blocklist data refreshed.** The CFAA egress table holds 46,275 IPv4 and 473 IPv6 ranges, and the blocked host set holds 182,060 hosts (`4af285545e3`).
 
