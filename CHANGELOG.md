@@ -40,6 +40,8 @@
 
 ### Fixed
 
+- **Providers limit each authenticated remote client to 60 SMTP submission connections per rolling hour.** Refused connections do not count. The fixed table holds 1,024 clients and refuses a new client when full. Alternate submission ports follow the same encryption rules and limit. This line has no memory-ledger charge for the table.
+
 - **The ed25519 public key checks refuse small-order and non-canonical keys.** Extender records, transfer keys and the wire verifier now reject keys that can sign for any message and keys with a second encoding.
 
 - **A WebRTC carrier toggle publishes through the directory version.** The toggle changed the change monitor but not the version, so a record that landed right after it waited for a later change before it was saved. It now publishes like any other change.
