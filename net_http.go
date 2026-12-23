@@ -2123,18 +2123,28 @@ func (self *clientDialer) routeIdentity() string {
 	return fmt.Sprintf("direct|%s", self.description)
 }
 
+func (self *clientDialer) closeIdleConnectionsLocked() {
+	if self.httpClient != nil {
+		self.httpClient.CloseIdleConnections()
+	}
+	if self.plainHTTPTransport != nil {
+		self.plainHTTPTransport.CloseIdleConnections()
+	}
+}
+
+func (self *clientDialer) closeIdleConnections() {
+	self.mutex.Lock()
+	defer self.mutex.Unlock()
+	self.closeIdleConnectionsLocked()
+}
+
 func (self *clientDialer) Close() {
 	self.mutex.Lock()
 	defer self.mutex.Unlock()
 
-	if self.httpClient != nil {
-		self.httpClient.CloseIdleConnections()
-		self.httpClient = nil
-	}
-	if self.plainHTTPTransport != nil {
-		self.plainHTTPTransport.CloseIdleConnections()
-		self.plainHTTPTransport = nil
-	}
+	self.closeIdleConnectionsLocked()
+	self.httpClient = nil
+	self.plainHTTPTransport = nil
 }
 
 type ApiCallback[R any] interface {

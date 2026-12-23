@@ -14,7 +14,7 @@ import (
 func (self *ClientStrategy) CloseIdleConnections() {
 	self.mutex.Lock()
 	for dialer := range self.dialers {
-		dialer.Close()
+		dialer.closeIdleConnections()
 	}
 	self.mutex.Unlock()
 	if self.internalDohResolver != nil {
@@ -40,6 +40,11 @@ func (self *ClientStrategy) Close() {
 			<-self.networkChangeDone
 		}
 		self.CloseIdleConnections()
+		self.mutex.Lock()
+		for dialer := range self.dialers {
+			dialer.Close()
+		}
+		self.mutex.Unlock()
 		if self.internalDohResolver != nil {
 			self.internalDohResolver.Close()
 		}
