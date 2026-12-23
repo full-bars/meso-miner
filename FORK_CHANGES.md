@@ -4937,3 +4937,13 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Behavior**: Extender records, transfer keys and the wire verifier call `CheckEd25519PublicKey` before they trust a key. The `top` sample clock dates each provider sample by the provider's own sample count, so the Traffic, Billable and Total graphs no longer shift by a second.
 
 **How to Identify in New Upstream**: Search for `CheckEd25519PublicKey` in `protocol/ed25519_public_key.go`.
+
+## Closed Route Selectors Are Released
+
+**Purpose**: Stop a memory leak that grew with traffic and uptime.
+
+**Files changed**: `transfer_route_manager.go`. **Files added**: `transfer_route_selector_release_test.go`.
+
+**Behavior**: a route selector's own context is not a child of the route manager context. It is linked with `context.AfterFunc`, and the link is removed once the selector is closed and no call is in flight. Closing a writer or reader still cancels nothing, so a call in flight finishes as before. No work is added to the send and receive select.
+
+**How to Identify in New Upstream**: search for `detach` in `transfer_route_manager.go`. Upstream cancels the selector on close instead.
