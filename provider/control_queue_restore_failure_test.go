@@ -43,7 +43,7 @@ func primeRewrittenFreshQueue(t *testing.T, dir string) (original string) {
 // A restore that cannot write its copy loses the queued value. The reply must
 // say so and name the keys, so the operator can queue them again.
 func TestFailedRestoreWriteIsReportedToTheCaller(t *testing.T) {
-	_, dir := queueTestHome(t)
+	_, dir := claimTestDir(t)
 	primeRewrittenFreshQueue(t, dir)
 	// A directory where the restore's temp file belongs makes the write fail.
 	if err := os.Mkdir(filepath.Join(dir, controlQueueFile+".restore.tmp"), 0o700); err != nil {
@@ -70,7 +70,7 @@ func TestFailedRestoreRenameKeepsTheOriginalQueue(t *testing.T) {
 		{Cmd: "clear", Key: "proxy_url_max"},
 	} {
 		t.Run(req.Cmd, func(t *testing.T) {
-			_, dir := queueTestHome(t)
+			_, dir := claimTestDir(t)
 			original := primeRewrittenFreshQueue(t, dir)
 			state := newControlState()
 			state.appliedClaims = &controlAppliedClaims{HighWater: 1}
@@ -110,7 +110,7 @@ func TestFailedRestoreRenameKeepsTheOriginalQueue(t *testing.T) {
 
 // A restore that works restores the original bytes and replies as before.
 func TestSuccessfulRestoreLeavesNoCopyAndNoNote(t *testing.T) {
-	_, dir := queueTestHome(t)
+	_, dir := claimTestDir(t)
 	original := primeRewrittenFreshQueue(t, dir)
 	state := newControlState()
 	state.appliedClaims = &controlAppliedClaims{HighWater: 1}
@@ -134,7 +134,7 @@ func TestSuccessfulRestoreLeavesNoCopyAndNoNote(t *testing.T) {
 // The refusal archive is written with the same steps as the other durable
 // files: the temp file is fsynced before the rename.
 func TestRejectedArchiveIsFsyncedBeforeRename(t *testing.T) {
-	_, dir := queueTestHome(t)
+	_, dir := claimTestDir(t)
 	queuePath := filepath.Join(dir, controlQueueFile)
 	archive := filepath.Join(dir, pendingOverridesRejectedFile)
 
@@ -169,7 +169,7 @@ func TestRejectedArchiveIsFsyncedBeforeRename(t *testing.T) {
 // A failed fsync is a failed write: the caller keeps the refused ops in the
 // queue, the old archive stays, and no temp file is left behind.
 func TestRejectedArchiveFailedFsyncIsAFailedWrite(t *testing.T) {
-	_, dir := queueTestHome(t)
+	_, dir := claimTestDir(t)
 	queuePath := filepath.Join(dir, controlQueueFile)
 	archive := filepath.Join(dir, pendingOverridesRejectedFile)
 	old := "[]\n"
