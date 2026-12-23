@@ -19,6 +19,21 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 ---
 
+## Faster retained-item scan, smaller flow queues, orphan file cleanup (2026-12-22)
+
+**Purpose**: Raise download speed, lower per-flow memory and free disk space.
+
+**Files changed**: `transfer.go`, `ip.go`, `provider/extender_activation.go`, `provider/main.go`. **Files added**: `ip_flow_queue.go`, `provider/extender_directory_orphans.go`, `provider/extender_directory_lock_unix.go`, `provider/extender_directory_lock_windows.go`.
+
+**Behavior**:
+- The send loop scans the resend queue for expired retained items only when one can be due (`nextRetainScan`).
+- The per-flow TCP and UDP queues start at 8 items and grow once to the configured size.
+- At start, the provider removes `extender_directory.json.<digits>.tmp` files that are at least one hour old and have no writer lock.
+
+**How to Identify in New Upstream**: search for `dropExpiredRetained`, `flowQueue` and `sweepExtenderDirectoryOrphans`.
+
+---
+
 ## December 2026 provider upstream batch (extender B5, SMTP/CFAA, data-path, DNS/API, installer)
 
 **Purpose**: Port the December 2026 provider-relevant upstream connect/sdk fixes and wire the native provider B5 extender probe attestor and reporter lifecycle, while hardening installer temporary-space checks and selective binary extraction.
