@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
+- The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.
 
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 
