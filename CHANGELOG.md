@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
+
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 
 - The provider checks contract deadlines against measured platform time. Queue age still uses elapsed local time.
