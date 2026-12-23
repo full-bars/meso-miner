@@ -68,8 +68,7 @@ func DefaultDohSettings() *DohSettings {
 		MaxConcurrentResolutions:    64,
 		// staggered hedge: a slow/dead primary fires one redundant server per
 		// 750ms wave instead of all at once; a winning answer stops the rest.
-		DohServerLeadReserve: 2,
-		DohServerStagger:     750 * time.Millisecond,
+		DohServerStagger: 750 * time.Millisecond,
 		// a named handshake through a working path has the server's hello in
 		// well under a second, so one that has not after 4s is a dropped
 		// name, and the nameless retry still has as long
@@ -125,9 +124,11 @@ func DefaultDnsResolverSettings() *DnsResolverSettings {
 }
 
 type DohSettings struct {
-	// Keep capacity for both A and AAAA when default servers are unreachable.
-	NamedRemoteDohUrls   []string
-	DohServerLeadReserve int
+	// The servers the owner named. A lookup asks them before the default servers,
+	// so a network that drops the defaults does not delay them. MaxConnsPerHost
+	// bounds each server on its own, so stalled defaults hold none of their
+	// capacity.
+	NamedRemoteDohUrls []string
 	ConnectSettings
 	// BootstrapPlainDnsDomains limits plain DNS fallback to these control domains.
 	BootstrapPlainDnsDomains []string
@@ -763,7 +764,6 @@ func NewDohCache(settings *DohSettings) *DohCache {
 	}
 
 	stats := newServerStats()
-	stats.slots = newDohRequestSlots(settings)
 	stats.seed(settings.ServerStatsSeed)
 
 	// one count of the named handshakes and their nameless retries for both
@@ -910,9 +910,10 @@ func (self *DohCache) forwardRaw(
 	if len(servers) > 1 {
 		orderedServers = serversByUrl(servers, self.stats.order(urlsForServers(servers)))
 	}
-	orderedServers = self.stats.slots.leadFirst(orderedServers)
+	orderedServers = namedDohServersFirst(self.settings, orderedServers)
 	queryCtx, queryCancel := context.WithCancel(ctx)
 	defer queryCancel()
+
 	type rawResult struct {
 		data []byte
 		ok   bool
@@ -932,12 +933,7 @@ func (self *DohCache) forwardRaw(
 			}
 			server := orderedServers[i]
 			go HandleError(func() {
-				release := self.stats.slots.acquire(queryCtx, server.Url)
-				if release == nil {
-					return
-				}
 				data, ok := dohQueryWireRaw(queryCtx, httpClient, server.Url, qType, name)
-				release()
 				if self.stats != nil {
 					self.stats.record(server.Url, ok)
 				}
@@ -1394,7 +1390,6 @@ func localDohServers(settings *DohSettings, ipVersion int) []DohServer {
 // and most often. A dead server sinks to the exploration floor; a recovered one
 // climbs back as live successes accrue. P2-2 (ported from upstream).
 type serverStats struct {
-	slots *dohRequestSlots
 	lock  sync.Mutex
 	byUrl map[string]*serverStat
 }
@@ -1741,19 +1736,7 @@ func dohQueryWithClientResult(
 		defer settings.MemoryTarget.Release(dohQueryReserveByteCount)
 	}
 
-	var slots *dohRequestSlots
-	if stats != nil {
-		slots = stats.slots
-	}
-	if slots == nil {
-		slots = newDohRequestSlots(settings)
-	}
 	query := func(server DohServer, domain string) *dohQueryResult {
-		release := slots.acquire(queryCtx, server.Url)
-		if release == nil {
-			return newDohQueryResult()
-		}
-		defer release()
 		name, err := Punycode(domain)
 		if err != nil {
 			return newDohQueryResult()
@@ -1790,7 +1773,7 @@ func dohQueryWithClientResult(
 		orderedServers = serversByUrl(dohServers, stats.order(urlsForServers(dohServers)))
 	}
 
-	orderedServers = slots.leadFirst(orderedServers)
+	orderedServers = namedDohServersFirst(settings, orderedServers)
 	stagger := settings.DohServerStagger
 	// launch servers in weighted order, one per stagger wave; a prior wave's
 	// answer (or any winning record) closes stop so later servers never fire.
@@ -2257,56 +2240,25 @@ func (self *DohCache) CloseIdleConnections() {
 	self.localHttpClient.CloseIdleConnections()
 }
 
-// Both paths of a cache share the request limit. Acquire the follower
-// permit first so queued defaults cannot occupy a named server's slot.
-type dohRequestSlots struct {
-	named          map[string]bool
-	all, followers chan struct{}
-}
-
-func newDohRequestSlots(settings *DohSettings) *dohRequestSlots {
-	n := maxConcurrentHttpRequests(settings)
-	slots := &dohRequestSlots{all: make(chan struct{}, n), named: map[string]bool{}}
-	for _, url := range settings.NamedRemoteDohUrls {
-		slots.named[url] = true
-	}
-	if reserve := min(settings.DohServerLeadReserve, n-1); reserve > 0 && len(slots.named) > 0 {
-		slots.followers = make(chan struct{}, n-reserve)
-	}
-	return slots
-}
-func (s *dohRequestSlots) leadFirst(servers []DohServer) []DohServer {
-	if s == nil || len(s.named) == 0 {
+// namedDohServersFirst puts the servers of NamedRemoteDohUrls ahead of the rest
+// and keeps the order within each group. It does not change servers.
+func namedDohServersFirst(settings *DohSettings, servers []DohServer) []DohServer {
+	if len(settings.NamedRemoteDohUrls) == 0 {
 		return servers
 	}
-	result := slices.Clone(servers)
-	sort.SliceStable(result, func(i, j int) bool { return s.named[result[i].Url] && !s.named[result[j].Url] })
-	return result
-}
-func (s *dohRequestSlots) acquire(ctx context.Context, url string) func() {
-	if s == nil {
-		return func() {}
+	named := func(server DohServer) bool {
+		return slices.Contains(settings.NamedRemoteDohUrls, server.Url)
 	}
-	follower := s.followers != nil && !s.named[url]
-	if follower {
-		select {
-		case s.followers <- struct{}{}:
-		case <-ctx.Done():
-			return nil
+	ordered := make([]DohServer, 0, len(servers))
+	for _, server := range servers {
+		if named(server) {
+			ordered = append(ordered, server)
 		}
 	}
-	select {
-	case s.all <- struct{}{}:
-		return func() {
-			<-s.all
-			if follower {
-				<-s.followers
-			}
+	for _, server := range servers {
+		if !named(server) {
+			ordered = append(ordered, server)
 		}
-	case <-ctx.Done():
-		if follower {
-			<-s.followers
-		}
-		return nil
 	}
+	return ordered
 }
