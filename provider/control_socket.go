@@ -560,6 +560,8 @@ var liveEffectKeys = map[string]bool{
 	"h3":                          true,
 	"p2p_source_binding":          true,
 	"p2p_forged_source_drop":      true,
+	"send_window_growth":          true,
+	"send_window_peer_limit":      true,
 	"h3_datagram":                 true,
 	"h3_datagram_send":            true,
 	"tls_hello":                   true,
@@ -691,7 +693,7 @@ func validateControlValue(key, value string) error {
 		default:
 			return fmt.Errorf("%s: must be off, count or drop (got %q)", key, value)
 		}
-	case "p2p_forged_source_drop", "fast_auth", "proxy_self_heal", "proxy_audit", "udp_probe", "proxy_dualstack", "proxy_udp_ipv6", "smart_dialer", "baseline", "h3_datagram", "h3_datagram_send", "h1_plus", "proxy_ipv6_probe":
+	case "send_window_growth", "send_window_peer_limit", "p2p_forged_source_drop", "fast_auth", "proxy_self_heal", "proxy_audit", "udp_probe", "proxy_dualstack", "proxy_udp_ipv6", "smart_dialer", "baseline", "h3_datagram", "h3_datagram_send", "h1_plus", "proxy_ipv6_probe":
 		switch valLower {
 		case "on", "off":
 		default:
@@ -809,6 +811,10 @@ var liveDefaults = map[string]string{
 	// Clearing h1_plus restores the default: H1+ upgrades allowed.
 	"p2p_source_binding":     connect.P2PSourceBindingDefault,
 	"p2p_forged_source_drop": "on",
+	"send_window_growth":     "off",
+	// The peer window clamp is on by default: clearing its key restores the
+	// default, not off.
+	"send_window_peer_limit": "on",
 	"h1_plus":                "on",
 	// Clearing h3_datagram_send returns to the default: on, as upstream.
 	"h3_datagram_send": "on",
@@ -1616,6 +1622,10 @@ var applyLiveSideEffect = func(key, value string) error {
 	switch key {
 	case "p2p_source_binding":
 		return connect.SetP2PSourceBinding(value)
+	case "send_window_growth":
+		connect.SetSendWindowGrowth(strings.EqualFold(value, "on"))
+	case "send_window_peer_limit":
+		connect.SetSendWindowPeerLimit(strings.EqualFold(value, "on"))
 	case "p2p_forged_source_drop":
 		connect.SetP2PForgedSourceDrop(strings.EqualFold(value, "on"))
 	case "gomemlimit":
@@ -2055,7 +2065,7 @@ func startDefaultMetrics(state *controlState, hotSwapCandidate bool) {
 }
 
 func applyPersistedRuntimeTuning(state *controlState) {
-	for _, key := range []string{"p2p_source_binding", "p2p_forged_source_drop"} {
+	for _, key := range []string{"p2p_source_binding", "p2p_forged_source_drop", "send_window_growth", "send_window_peer_limit"} {
 		value, ok := state.get(key)
 		if !ok {
 			value = liveDefaults[key]

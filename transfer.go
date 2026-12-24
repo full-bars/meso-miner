@@ -2417,6 +2417,8 @@ type SendSequence struct {
 
 	rttWindow *RttWindow
 
+	sendWindow sendWindowState
+
 	contractMultiRouteWriter            MultiRouteWriter
 	contractMultiRouteWriterDestination TransferPath
 
@@ -3310,6 +3312,7 @@ func (self *SendSequence) dropExpiredRetained(sendTime time.Time) {
 }
 
 func (self *SendSequence) Run() {
+	defer self.sendWindow.release()
 	// This fork has no logical data-lane subsystem, so lane zero is the only
 	// client-role send sequence. Control and server-role sequences still take
 	// their shorter class timeouts here; a logical-lane port passes its lane.
@@ -3427,6 +3430,7 @@ func (self *SendSequence) Run() {
 				if !ok {
 					return
 				}
+				self.sendWindow.observeAdvertisement(ack)
 				if messageId, err := IdFromBytes(ack.MessageId); err == nil {
 					if sequenceNumber, ok := self.resendQueue.ContainsMessageId(messageId); ok {
 						ack := &sequenceAck{
@@ -3475,7 +3479,12 @@ func (self *SendSequence) Run() {
 
 		if self.resendQueue.IsEmpty() {
 			timeout = idleTimeout
+			// one batch of acks can empty the queue with more data waiting
+			if len(self.packs) == 0 {
+				self.sendWindow.release()
+			}
 		} else {
+			self.sendWindow.sample(sendTime, self.rttWindow)
 			timeout = self.sendBufferSettings.AckTimeout
 
 			for {
@@ -3696,7 +3705,8 @@ func (self *SendSequence) Run() {
 
 		// approximate since this cannot consider the next message byte size
 		canQueue := func() bool {
-			resendCapacity := self.resendQueue.CanAdd(0, self.sendBufferSettings.ResendQueueMaxByteCount)
+			window, _ := self.sendWindow.limit(self.sendBufferSettings.ResendQueueMaxByteCount, self.sendWindow.holdClock())
+			resendCapacity := self.resendQueue.CanAdd(0, window)
 			if !unreliableFlightGates {
 				return resendCapacity
 			}
@@ -3718,13 +3728,26 @@ func (self *SendSequence) Run() {
 		}
 		if !canQueue() {
 			// wait for acks
+			// only the window counts as blocked, not the unreliable flight
+			window, windowByPeer := self.sendWindow.limit(self.sendBufferSettings.ResendQueueMaxByteCount, self.sendWindow.holdClock())
+			windowFull := !self.resendQueue.CanAdd(0, window)
+			var blockedStart time.Time
+			if windowFull {
+				blockedStart = time.Now()
+			}
 			idleTimer.Reset(timeout)
 			select {
 			case <-self.ctx.Done():
 				exitReason = sendExitCancelled
 				return
 			case <-ackSnapshot.ackNotify:
+				if windowFull {
+					recordSendWindowBlocked(time.Since(blockedStart), windowByPeer)
+				}
 			case <-idleTimer.C:
+				if windowFull {
+					recordSendWindowBlocked(time.Since(blockedStart), windowByPeer)
+				}
 				if self.resendQueue.IsEmpty() {
 					done := false
 					func() {
@@ -4593,6 +4616,14 @@ func (self *SendSequence) ackItemCounted(item *sendItem, countYield bool) {
 	// the far end confirmed these bytes arrived; that is what earns resend budget
 	if countYield {
 		recordTransferAckedBytes(len(item.transferFrameBytes))
+		if self.sendWindow.growthActive() {
+			self.sendWindow.observeAcked(
+				item.MessageByteCount(),
+				time.Now(),
+				self.sendBufferSettings.ResendQueueMaxByteCount,
+				self.rttWindow.minRtt,
+			)
+		}
 		self.noteYieldAckedBytes(len(item.transferFrameBytes))
 	}
 	self.releaseUnreliableFlight(item)

@@ -323,6 +323,8 @@ func TestControlClient_AllKeysCanonicalizationAndValidation(t *testing.T) {
 		{"dns-backup", "dns_backup", "off"},
 		{"p2p-source-binding", "p2p_source_binding", "count"},
 		{"p2p-forged-source-drop", "p2p_forged_source_drop", "on"},
+		{"send-window-growth", "send_window_growth", "on"},
+		{"send-window-peer-limit", "send_window_peer_limit", "off"},
 		{"h3-datagram", "h3_datagram", "on"},
 		{"h3-datagram-send", "h3_datagram_send", "on"},
 		{"ip-version", "ip_version", "ipv6"},
