@@ -4996,3 +4996,19 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Behavior**: a route selector's own context is not a child of the route manager context. It is linked with `context.AfterFunc`, and the link is removed once the selector is closed and no call is in flight. Closing a writer or reader still cancels nothing, so a call in flight finishes as before. No work is added to the send and receive select.
 
 **How to Identify in New Upstream**: search for `detach` in `transfer_route_manager.go`. Upstream cancels the selector on close instead.
+
+---
+
+## DoH Trusts the System Roots
+
+**Purpose**: `httpClientWithDialerCounts` gave a DoH client with no `TlsConfig` the platform's pinned roots. None of the default resolvers chains to them, so no DoH lookup succeeded.
+
+**Files changed**: `net_http_doh.go`. **Files added**: `net_http_doh_roots_test.go`.
+
+**Behavior**:
+- A DoH client with no `DnsResolverSettings.TlsConfig` verifies against the system roots, as upstream does. A set `TlsConfig` still wins.
+- The platform connection keeps its pinned roots (`DefaultTlsConfig`).
+- Lookups that use DoH alone, such as the carrier names of HTTP/3 over a SOCKS5 proxy, now get answers.
+- A host with no certificate store gets no DoH answer. The Docker image installs `ca-certificates`.
+
+**How to Identify in New Upstream**: search for `tls.Config` in `net_http_doh.go`.

@@ -36,6 +36,10 @@
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
 - The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.
 
+### Fixed
+
+- **Secure DNS (DoH) works with the default resolvers.** The DoH client trusted only the two roots pinned for the platform, and no default resolver chains to them. Every secure lookup was refused, so names were resolved over plain DNS after a delay of up to a few seconds. DoH now verifies resolvers against the system roots. The platform connection stays pinned. The Docker image ships the CA certificates. On other hosts with no certificate store (some routers and minimal containers), install the `ca-certificates` or `ca-bundle` package. Without it, DoH keeps failing and plain DNS answers as before.
+
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 
 - The provider checks contract deadlines against measured platform time. Queue age still uses elapsed local time.
