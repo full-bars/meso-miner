@@ -7,6 +7,9 @@
 - The per-source TCP and UDP flow limit is enforced when a new flow is admitted.
 - The provider restricts its control socket directory before it creates the socket.
 - A provider that runs the extender role behind a home router asks it to forward the extender's ports (PCP, NAT-PMP or UPnP), and replaces the mappings when the bound ports change. Turn it off with `--no-port-mapping` or `URNETWORK_PORT_MAPPING=0`.
+- The extender runs connect's camouflage role on its TCP carrier, with the splice off. No key is published yet, because the bundled borrowed-name list is empty. Turn it off with `urnet-tools set extender-camouflage off`.
+- `urnet-tools set extender-seed-mirrors` names HTTPS mirrors of the signed extender seed. The provider asks them only when no extender in its directory is usable and the platform does not answer. A seed does not restore the platform connection. There is no mirror by default.
+- The provider names the platform API hosts to its connection strategies, so a wrong host clock can be corrected from the platform's answers.
 
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
 - The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.

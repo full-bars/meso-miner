@@ -89,6 +89,8 @@ urnet-tools proxy remove-dead      # interactive cleanup
 
 # Settings
 urnet-tools set [<key> [<value>|off]]   # show or change a runtime setting
+urnet-tools set extender-camouflage on|off            # camouflage on the extender's TCP carrier (default on)
+urnet-tools set extender-seed-mirrors <url[@ip]>,...  # mirrors of the signed extender seed (default none)
 urnet-tools config [--json]             # every setting and where it came from
 urnet-tools profile [<name>]            # memory and GC profile
 urnet-tools metrics on|off              # Prometheus /metrics
