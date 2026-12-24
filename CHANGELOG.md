@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- The provider records 24 hours of vitals on disk, and `urnet-tools diag` shows them. `diag` now takes a light capture by default, can collect logs and stuck bundles, and can write a share archive with identifiers replaced.
 - The lifetime moved total in `urtop` now shows the date it has counted from.
 - `events.log` no longer gets blank lines between entries.
 - On Linux, the important log now counts each minute how often the platform closed a connection for the client limit.
