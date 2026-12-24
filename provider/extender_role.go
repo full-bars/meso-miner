@@ -19,6 +19,7 @@ import (
 
 	"github.com/urnetwork/connect"
 	"github.com/urnetwork/connect/extender"
+	"github.com/urnetwork/connect/portmap"
 )
 
 // The provider-side extender serving role (EXTENDER.md A1-A4, G2).
@@ -130,6 +131,18 @@ type extenderRoleConfig struct {
 	configureActivator func(*connect.ExtenderActivatorSettings)
 	// fetchHello, when set, replaces the GET of the platform's /hello (tests)
 	fetchHello func(ctx context.Context, inputs *extenderActivationInputs) ([]byte, error)
+	// portMapping asks the router to forward the role's ports (extender_portmap.go).
+	// Production sets it from the environment, and the zero value maps nothing.
+	portMapping bool
+	// portMappingPublicAddress, when set, replaces the check for a public IPv4
+	// address, which needs no mapping (tests).
+	portMappingPublicAddress func() bool
+	// portMapWaitTimeout is how long the first activation waits for the router's
+	// first answer, extenderPortMapWaitTimeout when zero (tests).
+	portMapWaitTimeout time.Duration
+	// configurePortMapper, when set, adjusts the mapper's settings before it is
+	// built. Tests install fake routers and a clock through it.
+	configurePortMapper func(*portmap.PortMapperSettings)
 }
 
 // extenderAllowedHostsFromEnv reads the comma-separated forward allow list.
@@ -156,6 +169,7 @@ func defaultExtenderRoleConfig() extenderRoleConfig {
 			},
 		},
 		dnsPrivilegedPort: extenderDnsPrivilegedPortRequested(os.Getenv),
+		portMapping:       portMappingEnabled(os.Getenv),
 		allowedHosts:      extenderAllowedHostsFromEnv(os.Getenv),
 		retryInterval:     extenderTcpRetryInterval,
 		listen:            net.Listen,
@@ -306,6 +320,11 @@ type extenderRole struct {
 	carrierSig      string
 	// when the "tcp 443 is still held" reminder was last written
 	lastTcpReminder time.Time
+	// the router port mapping (extender_portmap.go): asked for the bound
+	// carriers, asked again when they change, and closed with the role
+	portMapRequests  []portmap.PortMapRequest
+	portMapNotNeeded bool
+	portMapper       *portmap.PortMapper
 
 	ready     chan struct{}
 	readyOnce sync.Once
@@ -437,6 +456,9 @@ func (r *extenderRole) run() {
 		r.mu.Unlock()
 		r.reconcileDiscovery()
 		r.markReady()
+		// before the status, which tells the activation about the carriers: it
+		// must not offer a port of a mapping about to be removed
+		r.reconcilePortMapping()
 		r.publishStatus("listening")
 
 		// The primary server only exists once tcp 443 was bound. If that carrier is
@@ -470,6 +492,7 @@ func (r *extenderRole) run() {
 						r.refreshLocked()
 						r.mu.Unlock()
 						r.reconcileDiscovery()
+						r.reconcilePortMapping()
 						r.publishStatus("tcp carrier recovered")
 					}
 				}
@@ -975,10 +998,16 @@ func (r *extenderRole) shutdown() {
 	activator := r.activator
 	r.activator = nil
 	r.activatorInputs = nil
+	portMapper := r.portMapper
 	r.mu.Unlock()
 	// closing joins the activation loop, whose carrier closures take r.mu
 	if activator != nil {
 		activator.Close()
+	}
+	// removes the router's mappings, which the router would otherwise hold
+	// until their lease ends
+	if portMapper != nil {
+		portMapper.Close()
 	}
 	// Close every server first, then read its counters: they are atomic and
 	// survive close, and requests that finish while CloseAndWait drains must
@@ -1043,6 +1072,8 @@ type extenderRoleSnapshot struct {
 	// per-carrier relayed bytes, rates and minute history, summed over every
 	// server the role owns plus the cumulative bytes of retired ones
 	CarrierBytes map[string]extender.ExtenderCarrierByteStats
+	// the router port mapping (extender_portmap.go)
+	PortMapping *extenderPortMappingReading
 }
 
 func (r *extenderRole) snapshot() extenderRoleSnapshot {
@@ -1080,6 +1111,8 @@ func (r *extenderRole) snapshot() extenderRoleSnapshot {
 	}
 	slices.Sort(snapshot.Carriers)
 	r.mu.Unlock()
+	// read once r.mu is free: the reading takes it itself
+	snapshot.PortMapping = r.portMappingReading()
 
 	// retired servers' counts are folded into the base maps, so the cumulative
 	// counters keep their totals when a server leaves

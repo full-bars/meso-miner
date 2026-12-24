@@ -6,6 +6,7 @@
 - `proxy.state` now says why a proxy is not running, and the important log keeps the pressure and thrash lines.
 - The per-source TCP and UDP flow limit is enforced when a new flow is admitted.
 - The provider restricts its control socket directory before it creates the socket.
+- A provider that runs the extender role behind a home router asks it to forward the extender's ports (PCP, NAT-PMP or UPnP), and replaces the mappings when the bound ports change. Turn it off with `--no-port-mapping` or `URNETWORK_PORT_MAPPING=0`.
 
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
 - The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.
