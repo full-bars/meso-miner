@@ -5,6 +5,7 @@
 - **`urnet-tools optimize` sets the open files limit on a system service.** Run as root, the installer compared the unit's `User=` with root, so the limit went into the user unit's drop-in that the system service does not read, and the restart reported that the service was not running. It now finds the unit owned by the invoking user, writes the drop-in under `/etc/systemd/system/urnetwork.service.d`, reloads systemd and restarts the system service.
 ### Changed
 
+- API clients limit concurrent HTTPS connections per host to reduce handshake bursts after network changes.
 - **A signed-in operator directory registers its client by itself.** A child of `provide --all-operators` whose directory holds a network sign-in that names no client, and no client history, no longer needs `--allow-client-registration` for its first start. A missing `.provider.key` beside client history, a sign-in that names a client, or no sign-in still refuses.
 
 - **Send window counters, peer clamp and optional growth.** A send sequence now stays within the receive window its peer advertises for 30 seconds after the peer reports holding data out of order, and the ack decoder reads that field. `/metrics` reports time blocked on the window, peer advertised windows and minimum round trips. `urnet-tools set send-window-growth on` (beta, off by default) lets a window grow on long fast paths from one 32 MiB budget, and `send-window-peer-limit off` turns the clamp off. Both keys apply live and persist.
@@ -72,6 +73,8 @@
 
 ### Fixed
 
+- **Usage history forgets proxies whose stored totals are gone.** The provider kept the last counters of every proxy it ever reported, even after the per-proxy stored total it could be seeded from had expired or been evicted. The heartbeat now drops a baseline once that stored total is gone, so the map stays bounded without counting seeded bytes again.
+- **A failed queue restore no longer drops a queued override silently.** When a `set`, `clear` or audit change fails to save, the provider puts back the queued override it had replaced. If that restore itself fails, the reply now says so and names the keys, or names the file that keeps the original queue (`pending_overrides.json.restore.kept`). The rejected-overrides archive is now written with a file and directory fsync.
 - **The 24 hours of vitals are a full 24 hours.** The minute-by-minute save cut entries short, so the history could hold less than a day, and a normal stop could lose the last minutes.
 - **`diag` with an older running provider** waits long enough for its full capture again.
 - **Share copies keep a proxy host** that holds this server's name.
@@ -172,8 +175,6 @@
 
 - **Records of removed proxies are released.** The provider kept the source tag and the H3 launch record of every proxy it ever launched, so a pool fed from URL lists grew them for the life of the process. The heartbeat now drops them once a proxy has left the pool and finished draining.
 
-- **Usage history forgets proxies whose stored totals are gone.** The provider kept the last counters of every proxy it ever reported, even after the per-proxy stored total it could be seeded from had expired or been evicted. The heartbeat now drops a baseline once that stored total is gone, so the map stays bounded without counting seeded bytes again.
-
 - **A download no longer stalls when its TCP sequence number wraps.** A flow that crossed 2^32 stopped for good.
 
 - **A provider answers TCP keepalives.** Idle connections through a provider are no longer dropped by apps that use keepalives.
@@ -237,13 +238,10 @@
 ### Changed
 
 - **Blocklist data refreshed.** The CFAA egress table holds 46,018 IPv4 and 663 IPv6 ranges, and the blocked host set holds 182,069 hosts (`1dd92e4f758`).
-- API clients limit concurrent HTTPS connections per host to reduce handshake bursts after network changes.
 
 - **The extender port status words are shorter.** `bound, platform status unknown` is now `bound, not confirmed`, `bound, accepted by the platform` is now `bound, accepted`, and `bound, left out by the platform (probe failed)` is now `bound, probe failed`. The old words were cut off in a narrow `top` panel. A newer `urnet-tools top` still colours the older wording as a warning.
 
 ### Fixed
-
-- **A failed queue restore no longer drops a queued override silently.** When a `set`, `clear` or audit change fails to save, the provider puts back the queued override it had replaced. If that restore itself fails, the reply now says so and names the keys, or names the file that keeps the original queue (`pending_overrides.json.restore.kept`). The rejected-overrides archive is now written with a file and directory fsync.
 
 - **The ed25519 public key checks refuse small-order and non-canonical keys.** Extender records, transfer keys and the wire verifier now reject keys that can sign for any message and keys with a second encoding.
 
