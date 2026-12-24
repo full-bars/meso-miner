@@ -5098,3 +5098,13 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 - `testdata/doh_chains` holds each resolver's certificate chain. `TestDohRootsVerifyTheShippedResolvers` checks them against the built-in roots as of the day they were recorded. A new default or backup server needs its chain there.
 
 **How to Identify in New Upstream**: search for `BackupDohServers` or `userDns` in `net_http_doh*.go`.
+
+---
+
+## Updater Safety, State Directory Warning and Operator List Signature Display
+
+**Purpose**: keep an update from overwriting a package manager's file, and tell the operator about a lost state directory, a missed release and a moved operator.
+
+**Files changed**: `internal/urnettools/package_manager.go`, `internal/urnettools/release_public.go`, `internal/urnettools/update.go`, `internal/urnettools/update_tool_first.go`, `provider/state_persistence.go`, `provider/release_check.go`, `provider/run_checks.go`, `provider/bt_operators.go`, `provider/bt_operators_supervisor.go`, `provider/main.go`, tests and docs.
+
+**How to Identify in New Upstream**: search for `findPackageManager`, `sameReleaseVersion`, `startReleaseCheck` and `signed by the subnet owner's key`.
