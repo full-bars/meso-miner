@@ -482,6 +482,19 @@ Which ClientHello the normal and resilient dialers present is a control key. It 
 - A dial whose tls configuration the Chrome hello cannot carry exactly keeps Go's hello even with `tls_hello on`, and logs nothing: a client certificate, an ECH configuration, a restricted cipher, group or version set, or an `h2` offer on a net/http before Go 1.27.
 - The provider also accepts `clear` on the socket for this key, which hands the decision back to `URNETWORK_TLS_HELLO`. The CLI's `set tls-hello go` (or `off`) is a real value, not a clear, so a box that was switched to Go's hello keeps it across a restart, even when its unit sets `URNETWORK_TLS_HELLO=chrome`. Only a socket `clear` returns it to the environment setting.
 
+## Secure DNS (`dns_servers` and `dns_backup` keys)
+
+```text
+[doh]secure DNS keeps failing: 5 names in a row were resolved by plain DNS, which the network can read and change. See dns-servers in 'urnet-tools set help'.
+[doh]this host has no certificate store, secure DNS uses the built-in public roots
+⚙️ [control] applied dns_servers: 1 DoH url(s), 1 plain DNS address(es)
+⚙️ [control] applied dns_backup=off
+```
+
+- The first line is a warning, logged at most once in 10 minutes. `urnet_doh_plain_dns_fallback_total` counts every name it covers.
+- The second line is logged once per process.
+- The `dns_servers` line gives counts only. The `[control] set dns_servers=` line and the command audit show the host of each DoH url and hide its path, because the path can carry an account id.
+
 ---
 
 ## 📡 STUN Success Aggregate
@@ -723,6 +736,23 @@ Lines tagged `[extender]` are mirrored into the important buffer. Outcomes (star
 On FreeBSD, setup is print-only and untested this release. It makes no changes and prints the sysctl commands with undo instructions. Regular providing on FreeBSD is unaffected.
 
 The Docker log follower can replay retained lines. A hot-swap candidate can race to bind a socket that the current provider still holds. These limitations are not fixed in this release.
+
+### Router port mapping
+
+```
+🌉 [extender] port mapping asks the router for [tcp 443 udp 443 udp 4053].
+🌉 [extender] port mapping by upnp: tcp 443 -> 40443, udp 443 -> 40444, udp 4053 -> 44053.
+🌉 [extender] port mapping failed = <reason>
+🌉 [extender] the router forwards tcp 40443, udp 40444 and udp 44053, posting them.
+🌉 [extender] port mapping is not needed: this host has a public IPv4 address.
+🌉 [extender] the router did not answer the port mapping within 15s, activating without it.
+```
+
+- The mapping is asked once the first carrier server serves. It asks only for the carriers that bound, and never for udp 53.
+- `by <method>` names PCP, NAT-PMP or UPnP, and each `a -> b` pair is the internal port and the external port the router gave.
+- `failed` is a warning only. The extender keeps serving on the bound ports, and the mapper tries again on a backoff of 5 minutes to 1 hour.
+- `posting them` means a mapping landed or moved after a post, so the activation is posted again at once.
+- `urnet-tools extender status` shows the same state in a `Port mapping` row, and the `[health][extender]` line ends the ports part with `port mapping: ...`. Set `URNETWORK_PORT_MAPPING=0` or pass `--no-port-mapping` to turn the mapping off.
 
 ### Activation: asking the platform to list this host
 

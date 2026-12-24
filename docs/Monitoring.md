@@ -364,6 +364,7 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_errors_total` | counter | `category` | Process-local error events. `transport` counts failed platform dials; `auth` counts failed provider authentication attempts; `worker` counts unexpected supervised loop exits; `control_socket` counts failed control socket starts. The reserved `ip`, `proxy` and `webrtc` categories have no producers here. |
 | `urnet_auth_outcomes_total` | counter | `result` | Provider authentication calls by `ok`, `rejected`, `rate_limited` or `error`. Reused identities count as `ok`; retries are counted separately. |
 | `urnet_doh_failures_total` | counter | | DNS-over-HTTPS failures, persisted across restarts |
+| `urnet_doh_plain_dns_fallback_total` | counter | | Names resolved by plain DNS because no DoH server responded, persisted across restarts. A rising value means the network blocks secure DNS |
 | `urnet_sessions_pqe` | gauge | | Active post-quantum sessions |
 | `urnet_sessions_classical` | gauge | | Active classical sessions |
 | `urnet_sessions_opened_total` | counter | `encryption` | Sessions opened, lifetime |
@@ -401,6 +402,12 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_p2p_source_mismatch_total` | counter | `mode`, `outcome` | Frames on a lane bound to one peer that named a different source, by mode and outcome (`decoded`, `rejected`, `dropped`), not persisted across restarts. See [Peer-to-peer source checks](#peer-to-peer-source-checks) |
 | `urnet_loop_restarts_total` | counter | `loop` | Times a supervised background loop ended unexpectedly and was restarted, persisted across restarts |
 | `urnet_loop_up` | gauge | `loop` | 1 while a supervised loop is running, 0 while it is stopped or backing off |
+| `urnet_transfer_window_blocked_total` | counter | | Waits of a send sequence for send window space |
+| `urnet_transfer_window_blocked_seconds_total` | counter | `limit` | Time send sequences waited for window space, by which limit was full. `own` is this provider's send window, `peer` is a smaller window the peer advertised, which applies for 30 seconds after the peer last held data out of order |
+| `urnet_transfer_window_growth_bytes` | gauge | | Bytes send sequences hold now above their configured windows. Always 0 while `send-window-growth` is off |
+| `urnet_transfer_peer_window_bytes` | histogram | | Receive window the peer advertises, sampled once a second from each send sequence with data outstanding. A sequence is one sample a second, so this counts busy sequence seconds, not peers |
+| `urnet_transfer_peer_window_unadvertised_total` | counter | | The same samples for peers that never advertised a window |
+| `urnet_transfer_min_rtt_seconds` | histogram | | Minimum round trip of the same samples. A window of W bytes carries at most W divided by this per second |
 
 ## Transports in the live traffic reply
 

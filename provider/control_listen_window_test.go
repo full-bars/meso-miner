@@ -50,9 +50,7 @@ func TestMergeToListenWindowMeasurement(t *testing.T) {
 	writePendingOverrides(t, home, `[{"op":"set","key":"node_name","value":"nyc-7"}]`)
 
 	// The tuning replay sets the process-wide TLS hello flag, so put it back.
-	tlsBefore := connect.SetTlsClientHelloChrome(false)
-	connect.SetTlsClientHelloChrome(tlsBefore)
-	t.Cleanup(func() { connect.SetTlsClientHelloChrome(tlsBefore) })
+	t.Cleanup(connect.ResetTlsClientHelloGate)
 	// So does the h3 replay.
 	resetH3AutoForTest(t)
 	h3Before, offerBefore, sendBefore := connect.H3Enabled(), connect.H3DatagramsEnabled(), connect.H3DatagramSendEnabled()

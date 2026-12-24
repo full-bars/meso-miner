@@ -212,6 +212,8 @@ type ExtenderReading struct {
 	// began, 0 when it has none.
 	CarrierBytesSinceUnixMs int64              `json:"carrier_bytes_since_unix_ms,omitempty"`
 	Discovery               *ExtenderDiscovery `json:"discovery,omitempty"`
+	// PortMapping is the router port mapping of a provider that reports it
+	PortMapping *ExtenderPortMapping `json:"port_mapping,omitempty"`
 
 	BindRoute string `json:"bind_route,omitempty"`
 
@@ -220,6 +222,14 @@ type ExtenderReading struct {
 	// held it when that was known.
 	TcpBlockedSinceMs int64  `json:"tcp_blocked_since_ms,omitempty"`
 	TcpHolder         string `json:"tcp_holder,omitempty"`
+}
+
+// ExtenderPortMapping is the extender's router port mapping (UPnP, NAT-PMP or
+// PCP), as the provider words it in Text.
+type ExtenderPortMapping struct {
+	Enabled bool   `json:"enabled"`
+	State   string `json:"state,omitempty"`
+	Text    string `json:"text,omitempty"`
 }
 
 // tcpBlockedClauseAfter is how long tcp 443 must stay blocked before the main
@@ -498,6 +508,9 @@ func formatExtenderBlock(w io.Writer, r ExtenderReading, now time.Time) {
 	fmt.Fprintf(w, "  State:             %s\n", state)
 	if r.BindRoute != "" {
 		fmt.Fprintf(w, "  Port route:        %s\n", r.BindRoute)
+	}
+	if r.PortMapping != nil && r.PortMapping.Text != "" {
+		fmt.Fprintf(w, "  Port mapping:      %s\n", r.PortMapping.Text)
 	}
 
 	var ports []string
