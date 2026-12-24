@@ -25,6 +25,7 @@
 - `urnet-tools` retries a failed signature download, says when it verified a release signature, and tells a mirror operator why a 403 stops the update.
 - A half-sent TLS hello to an extender with camouflage on is held for one header timeout, not two.
 - Seed mirror requests use the browser TLS hello and User-Agent, retries are spread, one mirror cannot use up the download budget, and every mirror is tried before any retry.
+- **`urnet-tools diag` run with sudo reads logs with the rights of the provider account.** Root opened every log path directly, so the bundle could hold text from a file that the account receiving it may not read. Root now follows no symlink on a log, settings or vitals path, and skips a file that the owner of the state directory could not read itself. The same check covers the output file of a running process.
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
 - The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.
 
