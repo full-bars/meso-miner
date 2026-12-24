@@ -72,6 +72,7 @@
 
 ### Fixed
 
+- **Diagnostic text no longer keeps the end of a secret that contains a quote.** In JSON that was itself quoted, such as a logged request body, the scrubber stopped at a quote inside the value and left the rest of the token or authorization header in the bundle and the share archive. The whole value is now removed.
 - **Secure DNS (DoH) works with the default resolvers.** The DoH client trusted only the two roots pinned for the platform, and no default resolver chains to them. Every secure lookup was refused, so names were resolved over plain DNS after a delay of up to a few seconds. DoH now verifies resolvers against the system roots. The platform connection stays pinned. The Docker image ships the CA certificates. A host with no certificate store (some routers and minimal containers) uses a built-in copy of Mozilla's public roots for DoH only.
 - **A warning when names fall back to plain DNS.** After 5 names in a row are resolved by plain DNS with no DoH response, the provider logs `[doh]secure DNS keeps failing`, at most once in 10 minutes. `urnet_doh_plain_dns_fallback_total` counts every such name.
 
