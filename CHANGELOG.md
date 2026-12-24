@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Plain HTTP no longer goes around a SOCKS proxy. Released providers dialed a plain `http://` API request straight from the host, also after an `https://` answer redirected to `http://`, so the server saw the host's address and received the token in clear text. The default API URLs use `https`, so with them this needed a server that redirected to `http`. A normal route now sends plain HTTP through the proxy, extender and VLESS routes refuse it and plain `ws://`, and a redirect from `https` to `http` is not followed. Upgrade if your API URL is `http://`.
 - WebRTC data channels use a vendored `pion/sctp` v1.12.2 (in `sctp/`) so the send window keeps growing in slow start when the window was what held sending back, even if the send queue is briefly empty.
 - The TCP live flow count goes down again when the per-source limit evicts a flow.
 - The Linux installer's `--system` option runs the provider as a system service, as your own user, that may listen on TCP port 443 for the extender. It asks for sudo once.
