@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- The Linux installer's `--system` option runs the provider as a system service, as your own user, that may listen on TCP port 443 for the extender. It asks for sudo once.
 - The provider records 24 hours of vitals on disk, and `urnet-tools diag` shows them. `diag` now takes a light capture by default, can collect logs and stuck bundles, and can write a share archive with identifiers replaced.
 - The lifetime moved total in `urtop` now shows the date it has counted from.
 - `events.log` no longer gets blank lines between entries.
