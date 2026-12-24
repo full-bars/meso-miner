@@ -8477,7 +8477,8 @@ Options:
                                      has no jwt yet. Needs --hotkey_seed_file.
     --allow-client-registration      With provide --all-operators: allow a new operator's provider to create its
                                      client identity when that operator's state directory has no .provider.key
-                                     yet. Without it a new operator directory is refused. Plain provide is unchanged.
+                                     yet. A signed-in operator directory with no client history registers by itself;
+                                     the flag is needed for any other new directory. Plain provide is unchanged.
     --no-port-mapping                Don't ask the router (UPnP, NAT-PMP or PCP) to forward the extender's
                                      TCP 443, UDP 443 and UDP 4053 to this host, which the extender does by
                                      default behind a router. The same as URNETWORK_PORT_MAPPING=0.
