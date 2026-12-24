@@ -143,7 +143,7 @@ Unlike traditional services that run as root, this build defaults to a **systemd
 A user service may not listen on ports below 1024, and the extender needs TCP 443. On a systemd host, add `--system` to the installer to run the provider from a system unit instead:
 
 ```sh
-curl -fSsL https://install.fullbars.xyz | sh -s -- install --system
+curl -fSsL https://raw.githubusercontent.com/full-bars/meso-miner/refs/heads/main/scripts/Provider_Install_Linux.sh | sh -s -- install --system
 ```
 
 - **User and privilege:** the unit runs the provider as you, not as root. It grants only `CAP_NET_BIND_SERVICE` (`AmbientCapabilities`, `CapabilityBoundingSet` and `NoNewPrivileges`). systemd grants it at every start, so updates that replace the binary keep it.
