@@ -5108,3 +5108,12 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 **Files changed**: `internal/urnettools/package_manager.go`, `internal/urnettools/release_public.go`, `internal/urnettools/update.go`, `internal/urnettools/update_tool_first.go`, `provider/state_persistence.go`, `provider/release_check.go`, `provider/run_checks.go`, `provider/bt_operators.go`, `provider/bt_operators_supervisor.go`, `provider/main.go`, tests and docs.
 
 **How to Identify in New Upstream**: search for `findPackageManager`, `sameReleaseVersion`, `startReleaseCheck` and `signed by the subnet owner's key`.
+## Operator Self-Registration
+
+**Purpose**: a new operator directory should not need a flag for its first start.
+
+**Files changed**: `provider/operator_clientauth.go`, `provider/main.go`, `provider/cli_front.go`, `provider/bt_operators.go`, tests, `docs/Multi-Operator.md`.
+
+**Behavior**: an operator child with a network sign-in that names no client, no `.provider.key` and no `.client_jwts.json` registers by itself.
+
+**How to Identify in New Upstream**: search for `providerDirectoryRegistersItself`.

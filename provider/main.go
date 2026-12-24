@@ -8485,7 +8485,8 @@ Options:
     --quarantine-rejected-sign-in    Internal: a rejected network sign-in is set aside and the process exits so
                                      its supervisor can sign in again.
     --operator-child                 Internal: this process is one operator child of provide --all-operators.
-                                     A missing .provider.key is refused instead of created.
+                                     A missing .provider.key is refused, except in a signed-in
+                                     directory with no client history.
     <api_url>                        API URL to save as the chosen network (http:// or https://),
                                      or a preset: main | beta.
     <connect_url>                    Connect URL to save as the chosen network (ws:// or wss://).

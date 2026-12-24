@@ -350,8 +350,8 @@ const providerClientHistoryFile = ".client_jwts.json"
 // providerDirectoryRegistersItself reports whether the provider state
 // directory is a signed-in device that never registered: it holds a network
 // sign-in token that names no client, and no client history. A first start
-// stopped before it wrote its key matches too, since the key is the only
-// thing it leaves.
+// that stopped before it authenticated matches too. One that stopped after
+// writing client history but before its key does not, and is refused.
 func providerDirectoryRegistersItself() bool {
 	jwtPath, err := providerStateJwtPath()
 	if err != nil {

@@ -59,7 +59,7 @@ The container entrypoint maps environment variables onto the flags above, so no 
 | `ALL_OPERATORS=1` | Adds `--all-operators` and skips the single `USER_AUTH`/`PASSWORD` login. |
 | `AUTO_REGISTER=1` | Adds `--auto-register`; needs `HOTKEY_SEED_FILE`. |
 | `HOTKEY_SEED_FILE=/path` | Adds `--hotkey_seed_file=/path`. Mount the seed read-only. |
-| `ALLOW_CLIENT_REGISTRATION=auto\|Y\|N` | `Y` adds `--allow-client-registration`; `N` does not; `auto` adds it only when `/root/.urnetwork` has neither `.provider.key` nor an `operators/` directory. |
+| `ALLOW_CLIENT_REGISTRATION=auto\|Y\|N` | `Y` adds `--allow-client-registration`; `N` does not, though a signed-in operator directory with no client history still registers by itself; `auto` adds it only when `/root/.urnetwork` has neither `.provider.key` nor an `operators/` directory. |
 | `MAX_MEMORY=2gib` | Adds `--max-memory=2gib`; the supervisor splits it across the operator children. |
 | `PROVIDER_ARGS="--operators-url=... --operators-refresh=30m"` | Appends those arguments to `provide`, split on whitespace. |
 
@@ -75,7 +75,7 @@ docker run -d \
   ghcr.io/full-bars/meso-miner:latest
 ```
 
-`auto` is meant for the first start on a fresh volume. Once `operators/` exists, an operator added later needs `ALLOW_CLIENT_REGISTRATION=Y` to let its child create a new client identity. Leave `AUTH` unset: it selects the single account login, which the operator supervisor does not use. See [Docker Deployment](https://github.com/full-bars/meso-miner/wiki/Docker-Deployment) for the full variable table.
+`auto` is meant for the first start on a fresh volume. Once `operators/` exists, an operator added later registers by itself once its network sign-in is written and its directory has no client history. `ALLOW_CLIENT_REGISTRATION=Y` is needed only for a directory that has other state but no `.provider.key`. Leave `AUTH` unset: it selects the single account login, which the operator supervisor does not use. See [Docker Deployment](https://github.com/full-bars/meso-miner/wiki/Docker-Deployment) for the full variable table.
 
 ## State layout
 
