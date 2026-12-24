@@ -1630,8 +1630,9 @@ func (self *Client) run() {
 					}
 
 				case protocol.MessageType_TransferPack:
-					pack = &protocol.Pack{}
-					if err := ProtoUnmarshal(frame.GetMessageBytes(), pack); err != nil {
+					var ok bool
+					pack, ok = decodePack(frame.GetMessageBytes())
+					if !ok {
 						// bad protobuf
 						mismatch.rejected()
 						updatePeerAudit(source, func(a *PeerAudit) {
@@ -6467,6 +6468,7 @@ func (self *ReceiveSequence) receive(receivePack *ReceivePack) (bool, error) {
 			messageId:        messageId,
 			sequenceNumber:   sequenceNumber,
 			messageByteCount: receivePack.MessageByteCount,
+			queueByteCount:   receivePackRetainedByteCount(receivePack),
 		},
 
 		// contractId:      contractId,
@@ -6539,7 +6541,12 @@ func (self *ReceiveSequence) receive(receivePack *ReceivePack) (bool, error) {
 	} else {
 		// store only up to a max size in the receive queue
 		canQueue := func(byteCount ByteCount) bool {
-			return self.receiveQueue.CanAdd(byteCount, self.receiveBufferSettings.ReceiveQueueMaxByteCount)
+			return self.receiveQueue.CanAddWithinByteCounts(
+				byteCount,
+				item.QueueByteCount(),
+				self.receiveBufferSettings.ReceiveQueueMaxByteCount,
+				receiveHoldRetainedMaxByteCount(self.receiveBufferSettings.ReceiveQueueMaxByteCount),
+			)
 		}
 
 		// What a full hold does with an arrival earlier than what it holds
@@ -6615,10 +6622,11 @@ func (self *ReceiveSequence) receive(receivePack *ReceivePack) (bool, error) {
 // recovers on the paced resend rather than on gap recovery.
 // receiveWindowAdvertisement is the out-of-order hold capacity this receiver
 // advertises on its Acks (`Ack.receive_window_byte_count`): the capacity
-// measured from the delivered point, not the free space. It is the same
+// measured from the delivered point, not the free space. It is the message-byte
 // capacity that `commitHeldPrefix` and the receive queue enforce, so a sender
-// that keeps within it cannot force an eviction. Never negative; zero would
-// tell a sender the receiver can hold nothing.
+// that keeps within it cannot force an eviction. Retained memory has its own
+// separate higher ceiling, the larger of 16 times this value and 16 MiB. Never
+// negative; zero would tell a sender the receiver can hold nothing.
 func (self *ReceiveSequence) receiveWindowAdvertisement() ByteCount {
 	window := self.receiveBufferSettings.ReceiveQueueMaxByteCount
 	if budget := self.receiveBufferSettings.ReceiveQueueBudget; budget != nil {
@@ -7052,9 +7060,10 @@ func (self *ReceiveSequence) updateContract(item *receiveItem) bool {
 			if receiveContract.expired() {
 				return false
 			}
-			if receiveContract.update(item.messageByteCount) {
-				return true
-			}
+			// A named open contract is authoritative for this item. If its
+			// debit fails, the no-contract rule must not accept the item:
+			// the head would credit that same contract and find no debit.
+			return receiveContract.update(item.messageByteCount)
 		}
 	} else if self.receiveContract != nil {
 		if self.receiveContract.expired() {
@@ -7550,6 +7559,71 @@ func newSequenceContract(log Logger, tag string, contract *protocol.Contract, mi
 		c.expirationTimeUnixMilli = &d
 	}
 	return c, nil
+}
+
+// MessagePoolRootByteCount returns the pooled allocation size class backing
+// message, or the slice capacity for a buffer that did not come from the pool.
+func MessagePoolRootByteCount(message []byte) ByteCount {
+	c := cap(message)
+	switch c - MessagePoolMetaByteCount {
+	case 2048, 4096, 16384, 32768, 65536:
+		return ByteCount(c - MessagePoolMetaByteCount)
+	default:
+		return ByteCount(c)
+	}
+}
+
+// receiveHoldItemOverheadByteCount is the fixed per-item cost a receive hold
+// retains: the receiveItem, decoded Pack and Frame records, and the queue's
+// maps and heap entries.
+const receiveHoldItemOverheadByteCount = ByteCount(512)
+
+// receiveHoldFrameRecordByteCount is the retained size of each decoded
+// protocol.Frame record, including an empty frame.
+const receiveHoldFrameRecordByteCount = ByteCount(96)
+
+// receiveHoldRetainedByteCountMultiplier gives retained memory its own ceiling
+// above the advertised message-byte window, with a 16 MiB minimum so a small
+// hold can still carry small packs under loss and reordering.
+const receiveHoldRetainedByteCountMultiplier = ByteCount(16)
+const receiveHoldRetainedMinByteCount = ByteCount(16 * 1024 * 1024)
+
+func receiveHoldRetainedMaxByteCount(maxByteCount ByteCount) ByteCount {
+	if maxByteCount <= 0 {
+		return maxByteCount
+	}
+	if math.MaxInt64/receiveHoldRetainedByteCountMultiplier < maxByteCount {
+		return math.MaxInt64
+	}
+	return max(
+		receiveHoldRetainedByteCountMultiplier*maxByteCount,
+		receiveHoldRetainedMinByteCount,
+	)
+}
+
+// receivePackRetainedByteCount is the retained allocation charge for a pack
+// held out of order. The wire buffer's pool root, each decoded frame record and
+// frame copy, the contract frame record and copy, and the fixed per-item
+// overhead are charged; MessageByteCount only counts payload frame bytes and
+// misses empty frames, frame records and contract frames.
+func receivePackRetainedByteCount(receivePack *ReceivePack) ByteCount {
+	if receivePack == nil {
+		return 0
+	}
+	byteCount := MessagePoolRootByteCount(receivePack.TransferFrameBytes)
+	if receivePack.Pack != nil {
+		byteCount += ByteCount(len(receivePack.Pack.Frames)) * receiveHoldFrameRecordByteCount
+		for _, frame := range receivePack.Pack.Frames {
+			if frame != nil {
+				byteCount += MessagePoolRootByteCount(frame.MessageBytes)
+			}
+		}
+		if frame := receivePack.Pack.ContractFrame; frame != nil {
+			byteCount += receiveHoldFrameRecordByteCount
+			byteCount += MessagePoolRootByteCount(frame.MessageBytes)
+		}
+	}
+	return byteCount + receiveHoldItemOverheadByteCount
 }
 
 func (self *sequenceContract) update(byteCount ByteCount) bool {
