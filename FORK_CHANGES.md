@@ -6,6 +6,66 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Repository**: github.com/full-bars/meso-miner  
 **Latest published release**: v2026.12.21-1130309520-meso (see [release notes](releases/v2026.12.21-1130309520-meso.md))
 
+## Send window and the peer's advertisement (2026-12-23)
+
+- After a peer holds data out of order, a send sequence stays within the receive window that peer advertises, for 30 seconds. The decoder for acks now reads that field. Before, it was dropped.
+- `/metrics` reports time blocked on the window, peer advertised windows and minimum round trips.
+- `send-window-growth` (off by default, beta) lets a window grow on long fast paths, from one 32 MiB budget. This is the fork's own rule with no pacing, and differs from upstream's window layer.
+- `send-window-peer-limit` (on by default) is the off switch for the peer clamp. Applied live by `SetSendWindowPeerLimit`.
+- The hold start stores monotonic elapsed time from a process start value, so a wall clock step cannot extend the 30 second hold.
+- A window update repeats the latest ack with the tag cleared; only a tagged selective ack starts the hold, so a repeated ack cannot extend it.
+- The limit is at least one byte, so a peer that advertises zero cannot block an empty queue under retained-byte accounting.
+- Growth is held by a memory target below 64 MiB, which is what the Configuration row now says.
+
+---
+
+## Receive hold limits and full-contract nack refusal (2026-12-23)
+
+**Purpose**: Keep receive holds bounded on retained memory without shrinking the message window, and refuse a nack that names a full open contract.
+
+**Files changed**: `transfer.go`, `transfer_queue.go`, `frame_protobuf.go`, `transfer_queue_byte_accounting_test.go`, `transfer_receive_hold_memory_test.go`. **Files added**: `transfer_receive_hold_memory_test.go`, `transfer_receive_hold_limit_test.go`, `transfer_receive_nack_contract_test.go`.
+
+**Behavior**:
+- Message bytes in the out-of-order hold stay under `ReceiveQueueMaxByteCount`. Retained bytes have their own ceiling of the larger of 16 times that value and 16 MiB, so a small hold still carries small packs through loss and reordering.
+- The retained charge includes the wire buffer root, decoded frame records (96 bytes each), frame copies, the contract frame record and copy, and the fixed item overhead.
+- A Pack with more than 64 frames is refused at decode.
+- A nack that names an open contract with no room is refused instead of accepted without a debit.
+
+**How to Identify in New Upstream**: search for `receiveHoldRetainedByteCountMultiplier`, `receiveHoldFrameRecordByteCount`, `maxDecodePackFrames` and `CanAddWithinByteCounts`.
+
+---
+
+## Local plain HTTP refusal is no dial verdict (2026-12-23)
+
+**Purpose**: A refused plain dial sent no packet, so it must not hold or remove a healthy extender.
+
+**Files changed**: `net_http.go`, `net_http_plain_dial_test.go`. **Files added**: none.
+
+**Behavior**:
+- `clientDialer.Update` records no success or failure when the complete error is a local plain HTTP refusal (or a full carrier memory budget). A joined hard failure still counts.
+- A wrapped or joined refusal is neutral; the first test covers both.
+
+**How to Identify in New Upstream**: `Update` in `net_http.go` calls `flattenHttpRequestCauses` and skips `errPlainHttpRefused`.
+
+---
+
+## Streaming POST uses the caller strategy (2026-12-23)
+
+**Purpose**: The streaming upload sent its body and token from the host, past a SOCKS proxy or extender, because it used default settings.
+
+**Files changed**: `net_http.go`. **Files added**: `net_http_stream_dial_test.go`.
+
+**Behavior**:
+- `HttpPostStreamWithStrategyRaw` takes the caller's client strategy.
+- A replayable body, including an open file, follows the strategy route selection like a keyed POST.
+- A one-shot stream uses the strategy's settings dial path and refuses a redirect that leaves https.
+- The one-shot transport lives for the one request, so it keeps no idle connection.
+- Tests cover a strings reader, an open file and a non-replayable reader through a SOCKS proxy.
+
+**How to Identify in New Upstream**: the streaming POST in `net_http.go` takes `clientStrategy` and calls `httpSerial` for replayable bodies.
+
+---
+
 ## Plain HTTP stays on the proxy (2026-12-23)
 
 **Purpose**: Keep a provider behind a SOCKS proxy from reaching a server from the host's own address, and keep the token out of clear text.
