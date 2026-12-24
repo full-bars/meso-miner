@@ -216,9 +216,10 @@ type PlatformAuthPolicy struct {
 	certificateHashes [][protocol.PlatformCertificateHashSize]byte
 	outcomes          map[string]uint64
 	unreported        map[string]uint32
-	// the http connections followed, and their order, oldest first
-	httpConnections     map[net.Conn]*platformAuthHttpConnection
-	httpConnectionOrder []net.Conn
+	// the http connections followed, by their keys
+	// (platformAuthHttpConnectionKey), and the keys in order, oldest first
+	httpConnections     map[any]*platformAuthHttpConnection
+	httpConnectionOrder []any
 }
 
 // A policy that checks the named hosts: api hosts for the api service, connect
@@ -251,7 +252,7 @@ func NewPlatformAuthPolicy(
 		certificates:    map[[protocol.PlatformCertificateHashSize]byte]*protocol.VerifiedPlatformCertificate{},
 		outcomes:        map[string]uint64{},
 		unreported:      map[string]uint32{},
-		httpConnections: map[net.Conn]*platformAuthHttpConnection{},
+		httpConnections: map[any]*platformAuthHttpConnection{},
 	}
 }
 
