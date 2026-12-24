@@ -58,7 +58,7 @@ const (
 // The image the fixes name, and the volume they create for the state
 // directory (README.md, Docker Production-Ready).
 const (
-	stateContainerImage = "ghcr.io/full-bars/urnetwork-3.23-fix:latest"
+	stateContainerImage = "ghcr.io/full-bars/meso-miner:latest"
 	stateVolumeName     = "urnetwork_data"
 )
 
