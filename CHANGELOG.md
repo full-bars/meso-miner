@@ -31,6 +31,7 @@
 - The extender runs connect's camouflage role on its TCP carrier, with the splice off. No key is published yet, because the bundled borrowed-name list is empty. Turn it off with `urnet-tools set extender-camouflage off`.
 - `urnet-tools set extender-seed-mirrors` names HTTPS mirrors of the signed extender seed. The provider asks them only when no extender in its directory is usable and the platform does not answer. A seed does not restore the platform connection. There is no mirror by default.
 - The provider names the platform API hosts to its connection strategies, so a wrong host clock can be corrected from the platform's answers.
+- **A DoH lookup no longer follows a redirect to plain HTTP.** The DNS-over-HTTPS client followed an `https` to `http` redirect, which would send the query in clear text. It now returns the redirect response to the caller like the API clients.
 
 - **Usage history counts a returning proxy and a restart once.** A proxy that returned under a new display ID added its saved total again, and a restart whose proxies registered at different times could write a low first row and then count the saved totals again. History now follows each identity across churn, starts each row from the saved counter totals after a restart, and counts a draining HotSwap parent's bytes once.
 - **An automatic update no longer goes back a version.** When the latest release in the feed is older than the installed provider or tool, `urnet-tools update` and `self-update` leave it as it is and say so. `--tag` still goes back.
