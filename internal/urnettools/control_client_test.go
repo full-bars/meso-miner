@@ -319,6 +319,8 @@ func TestControlClient_AllKeysCanonicalizationAndValidation(t *testing.T) {
 		{"smart-dialer", "smart_dialer", "on"},
 		{"h3", "h3", "on"},
 		{"tls-hello", "tls_hello", "on"},
+		{"dns-servers", "dns_servers", "192.0.2.53"},
+		{"dns-backup", "dns_backup", "off"},
 		{"p2p-source-binding", "p2p_source_binding", "count"},
 		{"p2p-forged-source-drop", "p2p_forged_source_drop", "on"},
 		{"h3-datagram", "h3_datagram", "on"},

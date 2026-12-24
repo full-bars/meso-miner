@@ -727,7 +727,7 @@ func applyPendingOverridesOps(state *controlState, ops []pendingOp, claim *contr
 		if op.Op == "clear" {
 			appliedDesc = append(appliedDesc, "cleared "+op.Key)
 		} else {
-			appliedDesc = append(appliedDesc, op.Key+"="+op.Value)
+			appliedDesc = append(appliedDesc, op.Key+"="+controlLogValue(op.Key, op.Value))
 		}
 	}
 	return appliedOps, appliedDesc, rejected

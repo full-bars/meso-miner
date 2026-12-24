@@ -364,6 +364,7 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_errors_total` | counter | `category` | Process-local error events. `transport` counts failed platform dials; `auth` counts failed provider authentication attempts; `worker` counts unexpected supervised loop exits; `control_socket` counts failed control socket starts. The reserved `ip`, `proxy` and `webrtc` categories have no producers here. |
 | `urnet_auth_outcomes_total` | counter | `result` | Provider authentication calls by `ok`, `rejected`, `rate_limited` or `error`. Reused identities count as `ok`; retries are counted separately. |
 | `urnet_doh_failures_total` | counter | | DNS-over-HTTPS failures, persisted across restarts |
+| `urnet_doh_plain_dns_fallback_total` | counter | | Names resolved by plain DNS because no DoH server responded, persisted across restarts. A rising value means the network blocks secure DNS |
 | `urnet_sessions_pqe` | gauge | | Active post-quantum sessions |
 | `urnet_sessions_classical` | gauge | | Active classical sessions |
 | `urnet_sessions_opened_total` | counter | `encryption` | Sessions opened, lifetime |

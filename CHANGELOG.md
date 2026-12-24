@@ -44,9 +44,16 @@
 - Release assets include SHA256SUMS for offline signing. `urnet-tools` updates check the signature when a release has one. A missing signature only warns, so an attacker can delete it and force digest-only verification. The installers and the Docker update scripts do not check it.
 - The extender's saved pacing record keeps what the platform accepted and refused, so after a restart the port status reports the platform's answer. A record saved by an older version shows its bound ports as not checked since restart.
 
+### Added
+
+- **Backup DoH servers.** When none of the four default DoH servers sends a response, the provider asks AliDNS, DNSPod, Yandex, DNS4EU and AdGuard. A backup is not asked while a default server works, even one that answers with an error. Each server asked learns the name. They are on by default, and `urnet-tools set dns-backup off` turns them off. The backups are IPv4 only.
+
+- **Your own DNS servers.** `urnet-tools set dns-servers <list>` takes https DoH urls and ip addresses, comma separated. A DoH url is asked before the default servers. An ip address replaces the built-in plain DNS servers. It applies without a restart, and `off` clears it.
+
 ### Fixed
 
-- **Secure DNS (DoH) works with the default resolvers.** The DoH client trusted only the two roots pinned for the platform, and no default resolver chains to them. Every secure lookup was refused, so names were resolved over plain DNS after a delay of up to a few seconds. DoH now verifies resolvers against the system roots. The platform connection stays pinned. The Docker image ships the CA certificates. On other hosts with no certificate store (some routers and minimal containers), install the `ca-certificates` or `ca-bundle` package. Without it, DoH keeps failing and plain DNS answers as before.
+- **Secure DNS (DoH) works with the default resolvers.** The DoH client trusted only the two roots pinned for the platform, and no default resolver chains to them. Every secure lookup was refused, so names were resolved over plain DNS after a delay of up to a few seconds. DoH now verifies resolvers against the system roots. The platform connection stays pinned. The Docker image ships the CA certificates. A host with no certificate store (some routers and minimal containers) uses a built-in copy of Mozilla's public roots for DoH only.
+- **A warning when names fall back to plain DNS.** After 5 names in a row are resolved by plain DNS with no DoH response, the provider logs `[doh]secure DNS keeps failing`, at most once in 10 minutes. `urnet_doh_plain_dns_fallback_total` counts every such name.
 
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 

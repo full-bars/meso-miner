@@ -76,6 +76,15 @@ func initTlsHelloForCommand() {
 	}
 	replayPendingTlsHello(state)
 	connect.SetTlsClientHelloChrome(resolveTlsHello(state))
+	// these commands resolve names too, so the DNS settings hold for them
+	if state != nil {
+		replayPendingKey(state, "dns_servers")
+		replayPendingKey(state, "dns_backup")
+		if err := applyDnsServers(dnsServersValue(state)); err != nil {
+			tlog("[control] failed to apply dns_servers: %s\n", err)
+		}
+		connect.SetDohBackupEnabled(dnsBackupValue(state) == "on")
+	}
 }
 
 // replayPendingTlsHello applies the tls_hello ops that urnet-tools queued while
@@ -89,6 +98,11 @@ func initTlsHelloForCommand() {
 // crash left claimed but uncommitted, reach the hello decision in the same order
 // they would reach the state.
 func replayPendingTlsHello(state *controlState) {
+	replayPendingKey(state, "tls_hello")
+}
+
+// replayPendingKey is replayPendingTlsHello for any key.
+func replayPendingKey(state *controlState, key string) {
 	if state == nil {
 		return
 	}
@@ -99,15 +113,15 @@ func replayPendingTlsHello(state *controlState) {
 	plan := planControlOverlay(dir, state.claimReceipts())
 	snap := state.snapshotValues()
 	overlay := controlOverlayValues(snap.values, plan, snap.superseded, snap.supersededKeys)
-	if value, ok := overlay["tls_hello"]; ok {
-		if stored, had := snap.values["tls_hello"]; !had || stored != value {
-			_ = state.setWithValue("tls_hello", value, SourcePending)
+	if value, ok := overlay[key]; ok {
+		if stored, had := snap.values[key]; !had || stored != value {
+			_ = state.setWithValue(key, value, SourcePending)
 		}
 		return
 	}
-	if _, had := snap.values["tls_hello"]; had {
+	if _, had := snap.values[key]; had {
 		// A queued clear is the last word: hand the decision back to the
 		// environment, as the merge would.
-		_ = state.clear("tls_hello")
+		_ = state.clear(key)
 	}
 }
