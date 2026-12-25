@@ -360,12 +360,14 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		case <-ctx.Done():
 		}
 
-		flushRetentionEvents()
 		// Parent exits via os.Exit here, which skips main()'s graceful
 		// shutdown persist: push any entries recorded during the drain
 		// window to disk. The successor merges audit.json after takeover,
 		// so this is what carries the parent's final entries forward.
-		forceAuditPersist()
+		writeBeforeExit(func() {
+			flushRetentionEvents()
+			forceAuditPersist()
+		})
 		cancel()
 		// Prevent a reload already in flight from launching a worker after the
 		// final worker wait has begun. The wait is bounded: a reload that
@@ -396,9 +398,11 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 			// No candidate is left to catch up, so this exit has to persist the
 			// counters itself: it skips main's shutdown block the same way the
 			// clean path does.
-			if err := connect.FlushMetricsCounters(); err != nil {
-				critLogBounded(exitLogWait, "[metrics] counter flush at hotswap failure exit failed: %v", err)
-			}
+			writeBeforeExit(func() {
+				if err := connect.FlushMetricsCounters(); err != nil {
+					critLogBounded(exitLogWait, "[metrics] counter flush at hotswap failure exit failed: %v", err)
+				}
+			})
 			flushClientLimitLogOnExit(5 * time.Second)
 			flushVitalsOnExit(5 * time.Second)
 			exitFunc(1)
@@ -412,9 +416,11 @@ func handoffDrainParent(ctx context.Context, cancel context.CancelFunc, session 
 		// promoted candidate would restore an interval-old value. Flush the
 		// final state here; the candidate still catches up after the drain
 		// window, which also covers a flush that fails.
-		if err := connect.FlushMetricsCounters(); err != nil {
-			tlog("[metrics] final counter flush at hotswap exit failed: %v\n", err)
-		}
+		writeBeforeExit(func() {
+			if err := connect.FlushMetricsCounters(); err != nil {
+				tlog("[metrics] final counter flush at hotswap exit failed: %v\n", err)
+			}
+		})
 		flushClientLimitLogOnExit(5 * time.Second)
 		flushVitalsOnExit(5 * time.Second)
 		exitFunc(0)
@@ -749,15 +755,17 @@ func quiesceControlSocket() {
 // so nothing accepted after this point can vanish in the parent's memory.
 func recordHotSwapAndFlush() {
 	quiesceControlSocket()
-	recordAndPersist(CommandAudit{
-		Timestamp: time.Now(),
-		Cmd:       "hotswap",
-		Key:       "version",
-		Value:     RequireVersion(),
-		Source:    "trigger",
-		OK:        true,
+	writeBeforeExit(func() {
+		recordAndPersist(CommandAudit{
+			Timestamp: time.Now(),
+			Cmd:       "hotswap",
+			Key:       "version",
+			Value:     RequireVersion(),
+			Source:    "trigger",
+			OK:        true,
+		})
+		forceAuditPersist()
 	})
-	forceAuditPersist()
 }
 
 func runHotSwapParentHandoff(ctx context.Context, cancel context.CancelFunc, opts docopt.Opts) error {
@@ -875,7 +883,7 @@ func runHotSwapParentHandoff(ctx context.Context, cancel context.CancelFunc, opt
 		// URNETWORK_HOTSWAP_EXEC to mark the successor as such.
 		recordHotSwapAndFlush()
 		yieldCoordinatorSession()
-		flushRetentionEvents()
+		writeBeforeExit(flushRetentionEvents)
 		flushLifetimeAndClientsOnExit(5 * time.Second)
 		// execve replaces this image (same pid, cloexec fds closed), so
 		// pending vitals must reach disk before the swap or they vanish
