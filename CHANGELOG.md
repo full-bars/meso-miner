@@ -41,7 +41,7 @@
 - On Linux, the important log now counts each minute how often the platform closed a connection for the client limit.
 - `proxy.state` now says why a proxy is not running, and the important log keeps the pressure and thrash lines.
 - The per-source TCP and UDP flow limit is enforced when a new flow is admitted.
-- The provider restricts its control socket directory before it creates the socket.
+- On Unix systems the state directory is now set to mode 0700 before the control socket is created in it, when the user running the provider owns the directory.
 - A provider that runs the extender role behind a home router asks it to forward the extender's ports (PCP, NAT-PMP or UPnP), and replaces the mappings when the bound ports change. Turn it off with `--no-port-mapping` or `URNETWORK_PORT_MAPPING=0`.
 - The extender runs connect's camouflage role on its TCP carrier, with the splice off. No key is published yet, because the bundled borrowed-name list is empty. Turn it off with `urnet-tools set extender-camouflage off`.
 - `urnet-tools set extender-seed-mirrors` names HTTPS mirrors of the signed extender seed. The provider asks them only when no extender in its directory is usable and the platform does not answer. A seed does not restore the platform connection. There is no mirror by default.
