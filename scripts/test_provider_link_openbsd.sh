@@ -82,6 +82,17 @@ remove_tool_links "$bindir"
 assert_eq "0" "$([ -L "$bindir/provider" ] && echo 1 || echo 0)" "openbsd: remove_tool_links removes our provider link"
 assert_eq "0" "$([ -L "$bindir/urnet-tools" ] && echo 1 || echo 0)" "openbsd: remove_tool_links removes our urnet-tools link"
 
+# 8. A failed link names the command and says that it needs root.
+bindir2="$tmpd/local-bin2"
+mkdir -p "$bindir2"
+priv() { case "$1" in ln) return 1 ;; *) command "$@" ;; esac; }
+out="$(link_tool "$bindir2" 2>&1)"
+case "$out" in
+    *"as root, run: ln -sf $install_path/bin/urnet-tools $bindir2/urnet-tools"*) pass "openbsd: link failure names the command and root" ;;
+    *) fail "openbsd: link failure names the command and root" ;;
+esac
+priv() { command "$@"; }
+
 if [ "$fails" -ne 0 ]; then
     printf 'FAILED (%d failures)\n' "$fails"
     exit 1
