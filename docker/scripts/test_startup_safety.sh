@@ -301,12 +301,14 @@ for path in common pelican; do
       password) user_auth='private-user-123'; password='' ;;
       both) user_auth=''; password='' ;;
     esac
+    rm -f "$state/jwt"
     run "$path" "$action" "$home" "$state" no fetch-fail "$user_auth" "$password" no
     visible=no
     if credentials_diagnostic_visible; then visible=yes; fi
     if [ "$empty" = both ]; then
       report "$path login shows diagnostics with both credentials empty" test "$visible" = yes
     else
+      rm -f "$state/jwt"
       run "$path" "$action" "$home" "$state" no fetch-fail "$user_auth" "$password" yes
       report "$path login shows diagnostics with empty $empty and redacts the other" visible_and_redacted
     fi
