@@ -473,7 +473,7 @@ func TestHotswapDrainFlushesLifetimeAndClients(t *testing.T) {
 	tracker.Observe(connect.Id{77}, now.Add(2*time.Second))
 
 	drainCtx, endDrain := context.WithCancel(context.Background())
-	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid())
+	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid(), true)
 	endDrain()
 	hotswapDrainMu.Lock()
 	drainDone = hotswapDrainDone
@@ -571,7 +571,7 @@ func TestHotswapDrainSamplesAfterProviderWorkersStop(t *testing.T) {
 	}()
 
 	drainCtx, endDrain := context.WithCancel(context.Background())
-	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid())
+	handoffDrainParent(drainCtx, cancel, &HotswapParentSession{}, os.Getpid(), true)
 	endDrain()
 	if <-drainFinishedEarly {
 		t.Fatal("drain exited before the provider workers stopped")

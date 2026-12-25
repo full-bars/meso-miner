@@ -73,7 +73,7 @@ ALOG="$(cat "$tmp/alias.log")"; ACALLS="$(cat "$tmp/calls.log" 2>/dev/null)"
 t "jwt mode honours URNETWORK_AUTH_CODE alias" grep -q "FAKE-CALL: auth-provide alias-code" <<<"${ALOG}${ACALLS}"
 
 # --- (3) stable/user-pass mode ---
-rm -f "$tmp/calls.log"
+rm -f "$tmp/calls.log" "$tmp/home/.urnetwork/jwt"
 ( eval "$base_env"
   export APP_DIR="$tmp/app" BUILD=stable USER_AUTH=test@example.net PASSWORD=pw-test
   cd "$tmp/app"; timeout 8 sh "$tmp/panel_stable.sh" ) >"$tmp/stable.log" 2>&1 </dev/null &

@@ -26,6 +26,9 @@ export TZ="America/Tijuana"
 export HOME="${HOME:-/root}"
 APP_DIR="/app"
 JWT_FILE="$HOME/.urnetwork/jwt"
+# A provider run at least this long counts as healthy, so the crash counter
+# resets: it is for consecutive crashes, not crashes spread over weeks.
+HEALTHY_RUN_SECONDS=300
 ENABLE_VNSTAT="${ENABLE_VNSTAT:-}"
 ENABLE_IP_CHECKER="${ENABLE_IP_CHECKER:-false}"
 IP_CHECKER_URL="https://raw.githubusercontent.com/techroy23/IP-Checker/refs/heads/main/app.sh"
@@ -825,8 +828,14 @@ func_start_provider_stable(){
         set -f
         # shellcheck disable=SC2086  # PROVIDER_ENV_ARGS is a deliberately split flag list
         # shellcheck disable=SC2086  # PROVIDER_ENV_ARGS is a deliberately split flag list
+        started_at="$(date +%s)"
         func_run_provider "$PROVIDER_BIN" provide $PROVIDER_ENV_ARGS
         set +f
+        # A run that lasted counts as healthy: the crash counter is for
+        # consecutive crashes, not crashes spread over weeks.
+        if [ $(( $(date +%s) - started_at )) -ge "$HEALTHY_RUN_SECONDS" ]; then
+            failures=0
+        fi
         if [ "$code" -eq 0 ]; then
             if [ -f "$HOME/.urnetwork/update-pending" ]; then
                 rm -f "$HOME/.urnetwork/update-pending"
@@ -872,11 +881,15 @@ func_start_provider_stable(){
         fi
         failures=$((failures+1))
         log "[WARN] UrNetwork crashed (#$failures; code=$code)"
+        # A generic crash says nothing about the login. Deleting the token here
+        # loses a working session on an OOM kill or a bad binary, and the
+        # nightly loop never logs in again, so the provider would sit on
+        # "Authentication missing" until someone restarted the container. Only
+        # exit 78 clears the token. After repeated consecutive crashes, exit
+        # and let Docker restart the container with the session intact.
         if [ "$failures" -ge 3 ]; then
-            log "[ERROR] Too many crashes; clearing JWT and reauthenticating"
-            rm -f "$JWT_FILE" || true
-            func_do_login
-            failures=0
+            log "[ERROR] Too many consecutive crashes ($failures); exiting for Docker to restart. Session preserved."
+            exit 1
         fi
         log "[INFO] Waiting 60s before retry"
         func_sleep 60
@@ -896,8 +909,14 @@ func_start_provider_nightly(){
         set -f
         # shellcheck disable=SC2086  # PROVIDER_ENV_ARGS is a deliberately split flag list
         # shellcheck disable=SC2086  # PROVIDER_ENV_ARGS is a deliberately split flag list
+        started_at="$(date +%s)"
         func_run_provider "$PROVIDER_BIN" provide $PROVIDER_ENV_ARGS
         set +f
+        # A run that lasted counts as healthy: the crash counter is for
+        # consecutive crashes, not crashes spread over weeks.
+        if [ $(( $(date +%s) - started_at )) -ge "$HEALTHY_RUN_SECONDS" ]; then
+            failures=0
+        fi
         if [ "$code" -eq 0 ]; then
             if [ -f "$HOME/.urnetwork/update-pending" ]; then
                 rm -f "$HOME/.urnetwork/update-pending"
@@ -943,11 +962,15 @@ func_start_provider_nightly(){
         fi
         failures=$((failures+1))
         log "[WARN] UrNetwork crashed (#$failures; code=$code)"
+        # A generic crash says nothing about the login. Deleting the token here
+        # loses a working session on an OOM kill or a bad binary, and this loop
+        # never logs in again, so the provider would sit on "Authentication
+        # missing" until someone restarted the container. Only exit 78 clears
+        # the token. After repeated consecutive crashes, exit and let Docker
+        # restart the container with the session intact.
         if [ "$failures" -ge 3 ]; then
-            log "[ERROR] Too many crashes; clearing JWT and reauthenticating"
-            rm -f "$JWT_FILE" || true
-            func_check_credentials
-            failures=0
+            log "[ERROR] Too many consecutive crashes ($failures); exiting for Docker to restart. Session preserved."
+            exit 1
         fi
         log "[INFO] Waiting 60s before retry"
         func_sleep 60
@@ -1174,14 +1197,11 @@ func_bootstrap() {
             NOW="$(TZ='America/Tijuana' date +%H:%M)"
             if [ "$NOW" = "$UPDATE_TIME" ]; then
                 log "Watcher: hit $UPDATE_TIME, updating"
+                # Only update here, never start a provider. The main shell
+                # supervises the provider and starts it again after an update,
+                # a crash wait or a login. A start from this subshell would be
+                # a second supervisor on the same state directory.
                 func_check_update
-                if ! ps aux | grep -q "[u]rnetwork_${A_SYS_ARCH}_"; then
-                    log "UrNetwork not running; launching now"
-                    func_do_login
-                    func_start_provider
-                else
-                    log "UrNetwork already running; skipping restart"
-                fi
                 sleep 60
             fi
             sleep 30
