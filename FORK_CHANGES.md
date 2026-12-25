@@ -4984,11 +4984,11 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 ## Memory Shed in Shadow Mode
 
-**Purpose**: Lower a running-proxy cap when the live heap stays at its limit and the host is short of memory, so a large pool stops driving the box into swap. The default mode only logs what it would do.
+**Purpose**: Lower a running-proxy cap when the live heap plus stacks stays at its limit and the host is short of memory, so a large pool stops driving the box into swap. The default mode only logs what it would do.
 
 **Files changed**: `provider/mem_shed.go` (new), `provider/control_socket.go`, `provider/oom_cap.go`.
 
-**Behavior**: After ten minutes at the limit, the shed lowers the cap by up to 5 percent every 5 minutes, never below 50 proxies and never more than 30 percent of the starting pool in a day. It stops for an hour when a step frees too little, freezes during a thrash escalation, and lets the pool regrow slowly once the host is calm. The cap expires after a day. `urnet-tools set mem-shed on` makes the cap bind through the same path as the OOM and thrash caps. Default is `shadow`.
+**Behavior**: After ten minutes with the live heap plus stacks at the limit and the host short of memory, the shed lowers the cap by about 5 percent (rounded up) every 5 minutes, never below 50 proxies and never more than 30 percent of the starting pool in a day. It stops for an hour when a step frees too little, freezes during a thrash escalation, and lets the pool regrow slowly once the host is calm. The cap expires a day after the last step. `urnet-tools set mem-shed on` makes the cap bind through the same path as the OOM and thrash caps. Default is `shadow`.
 
 **How to Identify in New Upstream**: Search for `memShedDecide` and `memShedKey` in `provider/mem_shed.go`.
 

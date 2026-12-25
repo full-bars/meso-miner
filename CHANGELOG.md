@@ -283,7 +283,7 @@
 
 - **A rendered scrape is reused for 15 seconds.** Scrapes that arrive within that time share one render, and concurrent scrapes wait for it. `urnet-tools set metrics-cache-seconds <0-3600>` changes the time, and 0 turns the cache off.
 
-- **Memory shed in shadow mode.** When the live heap stays at its limit and the host is short of memory for ten minutes, the shed lowers a running-proxy cap by up to 5 percent every 5 minutes. It never goes below 50 proxies and never sheds more than 30 percent of the starting pool in a day. It stops for an hour when a step frees too little and lets the pool regrow slowly once the host is calm. The default mode only logs what it would do. `urnet-tools set mem-shed on` makes the cap bind through the same path as the OOM and thrash caps.
+- **Memory shed in shadow mode.** When the live heap plus stacks stays at its limit and the host is short of memory for ten minutes, the shed lowers a running-proxy cap by about 5 percent (rounded up) every 5 minutes. It never goes below 50 proxies and never sheds more than 30 percent of the starting pool in a day. It stops for an hour when a step frees too little and lets the pool regrow slowly once the host is calm. The default mode only logs what it would do. `urnet-tools set mem-shed on` makes the cap bind through the same path as the OOM and thrash caps.
 
 - **`urnet-tools top` shows operator actions in the Events panel.** A trim, a setting change or a shutdown request now appears as an event, with secrets left out. A restarted provider starts its numbering again.
 
