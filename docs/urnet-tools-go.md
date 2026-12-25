@@ -120,7 +120,7 @@ On a host where OpenRC is the running init system, the lifecycle commands (`star
 | `config [--json]` | Show every provider setting with the source it came from (`socket`, `env`, `pending`, `legacy`, `default`). The provider is the single source of truth; this is what it actually believes. |
 | `set <key> <value>` | Set a runtime setting over the control socket. Prints `⚠ <key> requires a restart to take effect` when the provider reports the key has no live effect. Queued to `pending_overrides.json` when the provider is down, and applied once at the next start. |
 | `set <key>` | Show one setting's current value. Reads are not logged at the provider, because `status` polls them on every invocation. |
-| `set <key> off` | Clear or disable the setting, depending on the key. Same queueing behavior. For `tls-hello`, `p2p-source-binding`, `p2p-forged-source-drop`, `h3`, `baseline`, `oom-cap`, `proxy-ipv6-probe`, `proxy-udp-ipv6` and `proxy-dualstack`, `off` is a stored value and does not clear the override. For other keys, such as `gogc` and `gomemlimit`, `off` returns the provider to its default instead of disabling anything. See each key's description. |
+| `set <key> off` | Clear or disable the setting, depending on the key. Same queueing behavior. For switches such as `tls-hello`, `p2p-source-binding`, `p2p-forged-source-drop`, `h3`, `baseline`, `oom-cap`, `mem-shed`, `proxy-ipv6-probe`, `proxy-udp-ipv6` and `proxy-dualstack`, `off` is a stored value and does not clear the override (use `unset` to clear it). For other keys, such as `gogc` and `gomemlimit`, `off` returns the provider to its default instead of disabling anything. See each key's description. |
 | `unset <key>` | Clear a runtime setting so the provider follows its unit and code default again, including the keys where `off` is a value. Applies live over the control socket (the restart-only keys `profile`, `ramlogs` and `smart-dialer` take effect after a restart), or queues a clear for the next start when the provider is stopped. Confirm-gated. |
 | `get <key>` | Show one setting with where the answer came from: the live socket, `(queued)` in `pending_overrides.json`, `(stored)` in `provider_state.json`, or the startup default. |
 | `history [limit]` | Show the provider's command audit trail from its 1000-entry circular ring. Defaults to the last 50, maximum 100. |
@@ -264,7 +264,7 @@ Press the digit shown in the strip to open Gauges. The dials show billable traff
 
 ### The CPU window request
 
-The Lanes and Gauges pages ask the provider for its CPU split with the control socket request `cpu_window`. The provider samples a window of about five seconds with the Go CPU profiler and reuses the result for 15 seconds, so repeated requests cost nothing. The reply carries a `state` (`ok`, `warming`, `busy` or `unavailable`), the age of the sample in milliseconds, the sample count, the lost and truncated flags, and one row per class in tenths of a percent. The classes are `h3`, `h1`, `tls`, `proxy_dial`, `extender`, `contracts`, `gc`, `idle` and `other`. The rows add up to about 1000. The pages show `Collecting` for `warming` and `Profiler busy` for `busy`. An older provider answers with an unknown command error, and the pages show `Unavailable on this provider`.
+The Lanes and Gauges pages ask the provider for its CPU split with the control socket request `cpu_window`. The provider samples a window of about five seconds with the Go CPU profiler and reuses a successful result for 15 seconds, so requests during that time do not start another profile. The reply carries a `state` (`ok`, `warming`, `busy` or `unavailable`), the age of the sample in milliseconds, the sample count, the lost sample count and the truncated flag. Once a profile has succeeded, it also carries one row per class in tenths of a percent. The classes are `h3`, `h1`, `tls`, `proxy_dial`, `extender`, `contracts`, `gc`, `idle` and `other`. The rows add up to about 1000. The pages show `Collecting` for `warming` and `Profiler busy` for `busy`. An older provider answers with an unknown command error, and the pages show `Unavailable on this provider`.
 
 ## Rates and bytes in the Now panel
 
@@ -667,9 +667,12 @@ every invocation, so logging them would bury the writes that matter.
 
 > [!TIP]
 > `urnet-tools status` also reports whether the control socket is actually
-> bound. A running PID with no reachable socket means a provider that waits for
-> an old process to release the socket, a dead socket that the 30 second check
-> has not replaced yet, or a second provider of the same user.
+> bound. A running PID with no reachable socket can mean that the provider is
+> still starting, that another process holds the socket, that the socket
+> stopped answering, or that the bind failed. While another process holds the
+> socket, the provider tries again every second. It checks a bound socket every
+> 30 seconds and binds it again if it does not answer. A first bind that fails
+> for any other reason is not retried.
 
 ---
 
