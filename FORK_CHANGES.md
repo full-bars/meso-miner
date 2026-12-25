@@ -4998,7 +4998,7 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 
 **Files changed**: `metrics_proxy_series.go` (new), `metrics_cache.go` (new), `metrics_prometheus.go`, `provider/control_socket.go`.
 
-**Behavior**: Only the top 200 earning proxies get their own series by default (`DefaultProxySeriesLimit`), and a proxy keeps its series once it is in. `urnet-tools set metrics-proxy-series <count|all>` changes the limit, and `0` exports none. Totals still count every proxy. A rendered scrape is reused for 15 seconds by default (`DefaultMetricsCacheSeconds`), concurrent scrapes share one render, and `urnet-tools set metrics-cache-seconds <0-3600>` changes the time, with `0` turning the cache off.
+**Behavior**: By default the top 200 recent earners get their own series (`DefaultProxySeriesLimit`). Membership is sticky, so more proxies than the limit can have series. A member leaves only after at least a day as a member, once its rank is past 125% of the limit. `urnet-tools set metrics-proxy-series <count|all>` changes the limit, and `0` exports none. Totals still count every proxy. A rendered scrape is reused for 15 seconds by default (`DefaultMetricsCacheSeconds`), concurrent scrapes share one render, and `urnet-tools set metrics-cache-seconds <0-3600>` changes the time, with `0` turning the cache off.
 
 **How to Identify in New Upstream**: Search for `DefaultProxySeriesLimit` and `DefaultMetricsCacheSeconds`.
 
