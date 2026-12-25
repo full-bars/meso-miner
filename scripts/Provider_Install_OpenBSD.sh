@@ -533,7 +533,7 @@ link_tool() {
             continue
         fi
         priv ln -sfn "$install_path/bin/$_target" "$_link" ||
-            pr_warn "Could not link %s; run: ln -sf %s %s" "$_link" "$install_path/bin/$_target" "$_link"
+            pr_warn "Could not link %s; as root, run: ln -sf %s %s" "$_link" "$install_path/bin/$_target" "$_link"
     done
 }
 
