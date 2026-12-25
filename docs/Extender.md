@@ -96,7 +96,7 @@ The role keeps four small files in `~/.urnetwork/` (in Docker, `/root/.urnetwork
 | `extender_tally.json` | The request counts for 24 hours, 7 days and lifetime. |
 | `extender_bytes_tally.json` | The bytes each port relayed over the provider's lifetime, split into in and out and into IPv4 and IPv6. `urnet-tools top` shows them on the Bytes page. Stop the provider before you delete the file to start the count again. A running provider writes its totals back on the next save. |
 
-After a restart a family whose listing is still valid shows ACTIVE straight away. The provider then asks the platform once more at a random moment in the next 30 minutes, so a fleet that restarts together does not ask together. A family with no valid listing asks as soon as it is allowed.
+After a restart a family whose listing is still valid shows ACTIVE straight away. The provider then asks the platform once more at a random moment in the next hour, so a fleet that restarts together does not ask together. A family with no valid listing asks as soon as it is allowed.
 
 ## Turn it on or off
 
@@ -535,4 +535,4 @@ The Docker log follower can replay retained lines. A hot-swap candidate can race
 
 **Can I run more than one on a box?** Only one process can hold TCP 443 on an address, so one extender per address.
 
-**Does restarting cost anything?** Each family asks the platform once more after a restart, spread over the next 30 minutes. That counts toward the platform's 6 per hour per family. A still-valid listing keeps showing ACTIVE meanwhile.
+**Does restarting cost anything?** Each family asks the platform once more after a restart, spread over the next hour. That counts toward the platform's 6 per hour per family. A still-valid listing keeps showing ACTIVE meanwhile.
