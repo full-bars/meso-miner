@@ -904,7 +904,7 @@ func queryControlOverride(p Provider, canonicalKey string) (value string, source
 		"proxy_dead_cleanup_interval": "proxy_dead_cleanup_interval",
 	}
 	if filename, ok := legacyFiles[canonicalKey]; ok {
-		if b, err := os.ReadFile(filepath.Join(p.StateDir, filename)); err == nil {
+		if b, err := readPinnedStateFile(p, filename, maxStateFileBytes); err == nil {
 			if canonicalKey == "fast_auth" {
 				return "on", "legacy", true, nil
 			}
