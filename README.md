@@ -24,9 +24,9 @@ Not sure which guide to read? Pick your level:
 
 | If you are... | Read |
 | :--- | :--- |
-| Brand new, want the shortest path | [🐣 Beginner](docs/guides/beginner.md) |
-| Choosing between Docker and a normal install, adding your own proxies | [🧭 Intermediate](docs/guides/intermediate.md) |
-| Running several servers and tuning them | [🚀 Advanced](docs/guides/advanced.md) |
+| Brand new, want the shortest path | [🐣 Beginner](https://github.com/full-bars/meso-miner/wiki/Beginner-Guide) |
+| Choosing between Docker and a normal install, adding your own proxies | [🧭 Intermediate](https://github.com/full-bars/meso-miner/wiki/Intermediate-Guide) |
+| Running several servers and tuning them | [🚀 Advanced](https://github.com/full-bars/meso-miner/wiki/Advanced-Guide) |
 
 ## ✨ What meso-miner adds
 
