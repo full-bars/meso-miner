@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- **urtop shows how many bytes are moved for each billable byte.** The Total traffic panel title adds `wire 1.8× billable`, both directions together over the graph window. It is left out when almost nothing billable is moving or the title does not fit.
+
+- **urtop shows the proxies held by the platform beside the heatmap counts.** The Health heatmap legend adds `<n> held by the platform` when the platform's client limit is holding any, hidden at zero and shortened to `<n> held` or dropped on a narrow panel so the state counts stay readable.
+
 - **A closed SCTP association lets go of its timers.** The rtx and ack timers keep the association as their observer, and the Go runtime can hold a stopped timer and its function reaches, so a closed peer connection stayed live in memory. Closing the timers now clears the observer.
 - **`urnet-tools diag --share` replaces the server's public address behind NAT.** The share archive replaced the host's network card addresses only. The address the platform sees, logged on the `activate address` line and the extender health line, stayed in the archive although `SHARE-NOTES.txt` says the server cannot be located from it. Both addresses are now replaced with server-ip stand-ins.
 - **`urnet-tools optimize` sets the open files limit on a system service.** Run as root, the installer compared the unit's `User=` with root, so the limit went into the user unit's drop-in that the system service does not read, and the restart reported that the service was not running. It now finds the unit owned by the invoking user, writes the drop-in under `/etc/systemd/system/urnetwork.service.d`, reloads systemd and restarts the system service.
