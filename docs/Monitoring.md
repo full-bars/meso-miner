@@ -360,6 +360,9 @@ The snapshot carries `proxies.scan` with running, started, checked, total and re
 | `urnet_proxy_udp_proxies` | gauge | `state` | Online proxies by cached UDP check result: `ok`, `no_relay`, `mismatch`, `unknown`, `unchecked` |
 | `urnet_url_proxy_grades` | gauge | `tier` | URL-sourced proxies by grade: A, B, C, D or F. The URL cache does not store pending status. |
 | `urnet_url_proxy_ungraded` | gauge | | URL-sourced proxies not yet graded |
+| `urnet_client_ipv6_dials_total` | counter | `proxy`, `result` | Users' IPv6 connections through proxies, `ok` or `failed`. `proxy="capable"` is a proxy known to reach IPv6 and `other` is the rest. A refused connection, an expired TTL and a failed dial to the proxy are not counted. Persisted across restarts |
+| `urnet_client_ipv6_would_refuse_total` | counter | `proxy` | IPv6 connections that the former per-proxy rule would have refused |
+| `urnet_client_ipv6_rescued_total` | counter | `proxy` | Connections the former rule would have refused that connected |
 | `urnet_contracts_total` | counter | `result` | Contract outcomes since start, persisted across restarts |
 | `urnet_errors_total` | counter | `category` | Process-local error events. `transport` counts failed platform dials; `auth` counts failed provider authentication attempts; `worker` counts unexpected supervised loop exits; `control_socket` counts failed control socket starts. The reserved `ip`, `proxy` and `webrtc` categories have no producers here. |
 | `urnet_auth_outcomes_total` | counter | `result` | Provider authentication calls by `ok`, `rejected`, `rate_limited` or `error`. Reused identities count as `ok`; retries are counted separately. |
