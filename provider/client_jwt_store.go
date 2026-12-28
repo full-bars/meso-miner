@@ -462,6 +462,22 @@ func (s *clientJWTStore) flushBatchLocked(upserts map[string]clientJWTEntry, del
 // a rewrite, because the bytes on disk are the bytes we would have renamed in.
 // site and op only label the cause line.
 func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]clientJWTEntry, deletes []string) error {
+	return s.flushChecked(site, op, upserts, deletes, nil)
+}
+
+func (s *clientJWTStore) rotate(key, old string, entry clientJWTEntry, current func() bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.flushChecked(callSite(2), "rotate", map[string]clientJWTEntry{key: entry}, nil, func(disk map[string]clientJWTEntry) bool {
+		return old != "" && disk[key].ByClientJWT == old && current()
+	})
+}
+
+func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]clientJWTEntry, deletes []string, check func(map[string]clientJWTEntry) bool) error {
+	if check != nil && s.path == "" {
+		return fmt.Errorf("no durable identity store")
+	}
 	// In-memory-only mode (HOME unavailable at init): nothing to persist.
 	if s.path == "" {
 		return nil
@@ -501,6 +517,15 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 	if merged == nil {
 		merged = make(map[string]clientJWTEntry)
 	}
+	if check != nil && !check(baseline) {
+		return fmt.Errorf("identity ownership changed")
+	}
+	// Re-apply the same staleness filter loadLocked used at startup. Without
+	// this, the raw on-disk reload above resurrects every entry that was
+	// pruned in memory at load time: this flush is for an unrelated key, but
+	// it writes the whole merged map, so skipping the filter here would
+	// write the stale entries straight back to disk on the next flush of any
+	// key, forever undoing the prune.
 	// Carry in-memory last-use stamps over the on-disk copy of the same identity.
 	for key, mem := range s.entries {
 		if disk, ok := merged[key]; ok && disk.ClientID == mem.ClientID && mem.LastUsedAt.After(disk.LastUsedAt) {
@@ -537,14 +562,14 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 			change.added++
 		}
 	}
-	s.entries = merged
 
-	data, err := json.MarshalIndent(s.entries, "", "  ")
+	data, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return err
 	}
 
 	if diskBytes != nil && bytes.Equal(data, diskBytes) {
+		s.entries = merged
 		s.skipped++
 		s.logWriteLocked(site, op, "skip", len(merged), change, len(data))
 		return nil
@@ -576,10 +601,15 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 		return err
 	}
 
-	if err := os.Rename(tmpPath, s.path); err != nil {
+	if check != nil && !check(baseline) {
+		os.Remove(tmpPath)
+		return fmt.Errorf("identity ownership changed")
+	}
+	if err := renameSynced(tmpPath, s.path); err != nil {
 		os.Remove(tmpPath)
 		return err
 	}
+	s.entries = merged
 	s.flushes++
 	s.logWriteLocked(site, op, "write", len(merged), change, len(data))
 	return nil
