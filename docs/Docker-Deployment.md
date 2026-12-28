@@ -473,6 +473,20 @@ docker run -d \
 > An expired token no longer stops a running provider. Every 10 minutes the container checks the saved token. If it has expired and `USER_AUTH` and `PASSWORD` are set, the container signs in again while the provider keeps running. Set `TOKEN_WATCH_SECONDS` to change the interval.
 
 > [!NOTE]
+### Settings for a container
+
+Pass these names with `-e` on `docker run`, or under `environment:` in Compose. The image does not filter them. The provider reads them as written.
+
+| Variable | Set it to | Effect |
+|---|---|---|
+| `URNETWORK_LOG_LEVEL` | `normal` (default) or `quiet` | Sets the startup log level. We do not recommend `quiet` while you are troubleshooting. It hides lines that can help find the problem. |
+| `URNETWORK_PORT_MAPPING` | `0` to turn it off | Stops the router port mapping for the extender ports. It is on by default. |
+| `URNETWORK_FLEET_AUTO_SIGN` | `0` to turn it off | The provider never signs a Top 200 fleet binding by itself. |
+| `URNETWORK_IDENTITY_SELF_HEAL` | `0` to turn it off | Keeps automatic replacement of removed clients off at startup. |
+| `URNETWORK_NO_RELEASE_CHECK` | `1` to turn it off | The provider stops reading the release feed. |
+
+Keep the `/root/.urnetwork` volume. Without it, the container gets a new identity.
+
 > **Release warning**: A container never updates itself. Two minutes after start and every six hours, the provider reads the release feed and writes a warning to its log when a newer release is out, with the commands that pull the new image. With Watchtower the warning goes away at the next update. Set `URNETWORK_NO_RELEASE_CHECK=1` to stop the provider from reading the feed.
 
 > [!NOTE]

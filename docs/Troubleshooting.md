@@ -24,6 +24,9 @@ The platform has reached its limit on concurrent clients, and these identities r
 | `[t]auth error ... = Timeout.` or `[contract]oob err` lines | [Platform timeouts and contract errors](#platform-timeouts-and-contract-errors) |
 | Proxies are dead, degraded or never come up | [Proxies](#proxies) |
 | The log is very large, or grows too fast | [The log is too noisy](#the-log-is-too-noisy) |
+| Proxies are missing, or earn nothing | [Proxy doctor](#proxy-doctor) |
+| `WARNING: provider <tag> is out` in the log | [Release warning](#release-warning) |
+| `WARNING: This device's identity is lost` in the log | [State folder warnings](#state-folder-warnings) |
 | `[health][backend] ... no good backend request` | [The log is too noisy](#the-log-is-too-noisy) |
 | `connect: could not pin the socket ...` on Windows or macOS | [Egress interface pin failures](#egress-interface-pin-failures) |
 | No IPv6 inside a container | [Network and IPv6](#network-and-ipv6) |
@@ -231,6 +234,8 @@ test -s ~/.urnetwork/jwt && echo present
 
 On a host with many proxies, most log bytes are `[net][s]select`, `[contract]` and pool lines.
 
+We do not recommend `quiet` while you are troubleshooting. It hides lines that can help find the problem. Run `urnet-tools set log-level normal` first.
+
 1. Run `urnet-tools set log-level quiet`. The change is live. No restart is needed.
 2. Watch the `[health][backend]` line. It comes every 5 minutes.
 3. To get all lines back, run `urnet-tools set log-level normal`.
@@ -278,6 +283,16 @@ Adding and managing proxies is covered in [Adding Proxies](https://github.com/fu
 
 ---
 
+### Proxy doctor
+
+Run `urnet-tools proxy doctor`. The first line is the verdict. The lines below it are warnings and the next step. It changes nothing in the provider.
+
+- Add `--json` for a machine-readable answer.
+- Add `--dry-run` to skip every question to the platform.
+- In a terminal, the doctor may ask the platform about idle proxies. It saves those answers for 6 hours.
+
+Retention lines go to `proxy_retention.log`, not to `proxy_health.log`. The file rotates at 20 MB and keeps one old copy as `proxy_retention.log.1`. See the [log reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md#proxy_retention-log-row-format).
+
 ## Network and IPv6
 
 ### The log says secure DNS keeps failing
@@ -324,6 +339,26 @@ Until the first read of the interface addresses succeeds, the rule allows public
 ---
 
 ## Updates and restarts
+
+### Release warning
+
+The provider checks the release feed two minutes after start and every six hours, with up to one hour of jitter. It writes a `WARNING: provider <tag> is out` block when a newer release is out and nothing has installed it.
+
+- In a container, pull the new image and create the container again. Keep the state volume.
+- A package manager updates the host. Use that tool.
+- Any other install: run `urnet-tools update`.
+- On a host that is not a container, no warning shows during the first 8 days after a release.
+- To stop the check, set `URNETWORK_NO_RELEASE_CHECK=1`. The provider then never reads the release feed.
+
+### State folder warnings
+
+The provider warns when its state folder will not last. The warning names the cause:
+
+- `This device's identity is lost at every reboot`: the state folder is in memory. Set `URNETWORK_STATE_DIR` to a directory on a disk.
+- `This device's identity is lost when its container stops`: mount a volume at the state folder.
+- `This device's identity is lost with its container`: the volume has no name. Name it, so a new container keeps the identity.
+
+Without the state folder, the next start registers a new device.
 
 ### HotSwap declines on an existing node
 

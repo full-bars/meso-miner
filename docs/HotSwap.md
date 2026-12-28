@@ -40,6 +40,8 @@ A node qualifies when the running provider and the new binary are both **v3.23.0
 | The first update on a build that includes the unit migration | Converts the unit to `Type=notify` (and reloads systemd), then restarts the provider once so it starts with a notify socket | a few seconds (a normal restart) |
 | Every update after that | Hands off to the new binary | no gap without a process, but proxy connections ramp back up over about 30 s (see [What it costs](#what-it-costs)) |
 
+HotSwap does not run on macOS or FreeBSD. On macOS the provider runs under launchd. On FreeBSD it runs under daemon(8). Both decline the handoff. The update then does a normal service restart.
+
 You can see whether a node is ready at any time:
 
 ```bash

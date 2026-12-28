@@ -90,6 +90,11 @@ urnet-tools proxy remove-dead      # interactive cleanup
 # Settings
 urnet-tools set [<key> [<value>|off]]   # show or change a runtime setting
 urnet-tools set extender-camouflage on|off            # camouflage on the extender's TCP carrier (default on)
+urnet-tools set log-level quiet|normal                # quiet hides request lines (default normal). We do not recommend quiet while you troubleshoot
+urnet-tools set identity-self-heal on|off             # replace removed clients (default on)
+urnet-tools set send-window-growth on|off             # beta, default off
+urnet-tools set send-window-peer-limit on|off         # default on
+urnet-tools set dns-backup on|off                     # backup DoH servers (default on)
 urnet-tools set extender-seed-mirrors <url[@ip]>,...  # mirrors of the signed extender seed (default none)
 urnet-tools config [--json]             # every setting and where it came from
 urnet-tools profile [<name>]            # memory and GC profile

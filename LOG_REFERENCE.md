@@ -1038,6 +1038,8 @@ An hourly retry sweep is performed to wake stalled transports. This marker logs 
 
 The default log level is `normal`. `urnet-tools set log-level quiet` hides the lines that fill most of a large log. The change is live. `urnet-tools set log-level normal` brings them back. `URNETWORK_LOG_LEVEL=quiet` sets it at start. A saved setting wins over the variable.
 
+We do not recommend `quiet` while you are troubleshooting. It hides lines that can help find the problem. Run `urnet-tools set log-level normal` first.
+
 On a sample of about 22 minutes from a host with about 2000 proxies, the hidden lines were about 94% of the log bytes.
 
 Errors, warnings and state changes are never hidden. A failed `[net][s]select` line stays (it is rate limited as before). `[contract] denied` and `[contract]oob err` stay. Proxy up, down, degraded, recovered, held and identity refused lines stay.
@@ -1673,6 +1675,25 @@ Goroutine and heap profiles taken on the way into a stall (see [Configuration](d
 | `WARNING: extender capability missing or unverified` | The provider binary swap could not confirm `cap_net_bind_service`. Follow the command in the warning if the extender needs privileged ports. |
 | `[metrics] disabled by URNETWORK_METRICS` | The environment disables the Prometheus listener. |
 | `[metrics] enabling Prometheus /metrics on` | Startup is attempting to bind the environment-selected address or automatic setting. A following `[metrics] listener failed:` reports a bind failure. |
+
+### Release warning and state folder warnings
+
+These warnings are framed blocks. Each block has a `WARNING:` line, a summary and a `Fix:` line. The provider never stops because of them.
+
+| Title (after `WARNING:`) | Meaning |
+|---|---|
+| `provider <tag> is out, and this provider runs <version>` | A newer release is out and nothing has installed it. The provider checks two minutes after start and every six hours, with up to one hour of jitter. Set `URNETWORK_NO_RELEASE_CHECK=1` to stop the check. On a host that is not a container, no warning shows during the first 8 days after a release. |
+| `This device's identity is lost at every reboot` | The state directory is on a memory filesystem. Set `URNETWORK_STATE_DIR` to a directory on a disk. |
+| `This device's identity is lost when its container stops` | The state directory is in memory inside a container. Mount a volume at the state directory. |
+| `This device's identity is lost with its container` | The state directory is an anonymous volume. Name the volume, so the next container keeps the identity. |
+
+### Account token expired (`[auth] account token expired`)
+
+```
+[auth] account token expired: new and renewing slots are parked, slots with a valid client token keep running until it expires. ACTION: sign in again as the user that runs the provider ...
+```
+
+The provider does not stop. New and renewing slots wait for a new token. Slots with a valid client token keep running until that token expires. Run `urnetwork auth -f` to sign in again. Do not restart. Docker with `USER_AUTH` and `PASSWORD` signs in again by itself. The provider still exits with code 78 at start when nothing can run.
 
 ## 🔑 Stored Identities (`[hot-restart]`, `[jwt-store]`, `[jwt-renew]`, `[proxy][identity]`)
 
