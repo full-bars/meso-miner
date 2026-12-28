@@ -1040,8 +1040,6 @@ The default log level is `normal`. `urnet-tools set log-level quiet` hides the l
 
 We do not recommend `quiet` while you are troubleshooting. It hides lines that can help find the problem. Run `urnet-tools set log-level normal` first.
 
-On a sample of about 22 minutes from a host with about 2000 proxies, the hidden lines were about 94% of the log bytes.
-
 Errors, warnings and state changes are never hidden. A failed `[net][s]select` line stays (it is rate limited as before). `[contract] denied` and `[contract]oob err` stay. Proxy up, down, degraded, recovered, held and identity refused lines stay.
 
 | Hidden line | Where you find the same facts in quiet mode |
