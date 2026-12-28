@@ -6418,7 +6418,7 @@ func provideAuth(ctx context.Context, clientStrategy *connect.ClientStrategy, ap
 		if err != nil {
 			return "", connect.Id{}, false, &storedRenewalFailure{err}
 		}
-		if b.Refusals > 0 && b.Next.After(now) {
+		if b.HoldUntil.After(now) {
 			return "", connect.Id{}, false, &storedRenewalFailure{errIdentityLimit}
 		}
 	}
