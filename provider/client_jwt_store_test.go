@@ -16,11 +16,11 @@ func TestClientJWTStorePutAfterNullFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("null"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Put("proxy-1", clientJWTEntry{ClientID: testClientId}); err != nil {
-		t.Fatal(err)
+	if err := store.Put("proxy-1", clientJWTEntry{ClientID: testClientId}); err == nil {
+		t.Fatal("expected a null store file to be kept for recovery")
 	}
-	if got, ok := newClientJWTStore(path).Get("proxy-1"); !ok || got.ClientID != testClientId {
-		t.Fatalf("entry after reload = %+v, present = %v", got, ok)
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != "null" {
+		t.Fatalf("null file changed: %q err=%v", raw, err)
 	}
 }
 
