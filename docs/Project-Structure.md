@@ -71,6 +71,7 @@ Test files sit beside the code they test (`*_test.go`). A check that fails once 
 - `blocker/`: tool that builds the default block lists. `blocker/sign` signs a network update payload. `security/`: source list URLs for the IP blocklist. [Blocklist Sync](https://github.com/full-bars/meso-miner/wiki/Blocklist-Sync) explains how the tables stay current.
 - `hotkeywallet/`, `durablesys/`, `durablevolume/`: Bittensor wallet storage, claim tools and fleet storage durable-disk support. `durablevolume` also exposes `CheckOwnerLocalPreparation`, a read-only owner-local plan preflight check used before applying fleet storage.
 - `emoji/`, `res/`: small assets.
+- `fleetdevice/`: the provider's half of a Top 200 claim. It checks a fleet binding and signs it with the client key. `fleetdevice/fleetauth/` holds the hotkey authorization and signature checks.
 - `third_party/`: vendored Go packages (Substrate RPC client, Windows named pipes, yamux). Licenses are in `THIRD_PARTY_LICENSES.md`.
 
 ## Install, packaging and deployment

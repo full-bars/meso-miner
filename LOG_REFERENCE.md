@@ -680,6 +680,20 @@ The `[r]drop` message indicates the provider dropped a packet because it couldn'
 
 ---
 
+## Top 200 auto-signing (`provider <n> ...`)
+
+`<n>` is the slot (0 is direct). A line prints when it differs from the slot's last one.
+
+| Line | Meaning |
+|------|---------|
+| `provider <n> saw this network's payout consent and pinned its coldkey` | First sight of the consent. |
+| `provider <n> signed its Top 200 fleet binding, generation <g>` | It checked a binding and signed it. |
+| `provider <n> sent its saved Top 200 fleet binding again, generation <g>` | A retry. No new signature. |
+| `provider <n> signs no Top 200 fleet binding (<code>): <why>` | Refused. For `coldkey_changed`, `hotkey_changed`, `device_left` and `state_unreadable` the line ends with `The reset is: provider fleet reset`. |
+| `...; the server didn't take it, so it will try again` | Suffix when the send failed. |
+| `provider <n> Top 200 auto-signing is off: <error>` | The state folder could not be found. |
+| `provider <n> Top 200 auto-signing stopped: <error>` | An internal fault. Providing goes on. |
+
 ## 🌉 Extender (`[extender]`, `[health][extender]`)
 
 The extender helps people in censored countries reach URnetwork through this host. It is on by default; `urnet-tools extender status` shows whether it is working, and `urnet-tools extender disable|enable` turns it off and on (see [Extender](docs/Extender.md)). Every extender line opens with the bridge, then an outcome mark where one applies, so one grep finds all of them:

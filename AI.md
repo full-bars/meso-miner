@@ -122,6 +122,7 @@ Full reference: [docs/Configuration.md](docs/Configuration.md).
 | `URNETWORK_RAMLOGS` | `1` logs to `/dev/shm` |
 | `URNETWORK_HEALTH_INTERVAL` | How often the `[health]` line is logged |
 | `URNETWORK_SKIP_AUDIT` | `1` skips the startup system audit |
+| `URNETWORK_FLEET_AUTO_SIGN` | `0` = never sign a Top 200 fleet binding (same as `--no-fleet-auto-sign`). See [Head Tier](docs/Bittensor-Head-Tier.md#top-200-from-the-app). Commands: `provider fleet leave`, `provider fleet reset` |
 | `URNETWORK_HOT_RESTART` | Reuse the client login across restarts. On by default; `0` turns it off |
 
 ## Monitoring
