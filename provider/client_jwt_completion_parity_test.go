@@ -9,23 +9,32 @@ import (
 	"time"
 )
 
-func TestJWTStoreFailedRenameNotCompleted(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "target")
+// A store path that cannot be read as a store (a directory here) is refused
+// before any write is attempted: nothing is counted, nothing is logged, no
+// temp file is left and the path is left as it was.
+func TestJWTStoreUnreadablePathRefused(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "target")
 	if err := os.Mkdir(p, 0700); err != nil {
 		t.Fatal(err)
 	}
 	s := newClientJWTStore(p)
+	var putErr error
 	out := captureTlog(t, func() {
-		if err := s.Put("x", clientJWTEntry{MintedAt: time.Now()}); err == nil {
-			t.Fatal("expected failure")
-		}
+		putErr = s.Put("x", clientJWTEntry{MintedAt: time.Now()})
 	})
-	if s.flushes != 0 || strings.Contains(out, "[jwt-store] write") {
-		t.Fatalf("failed rename counted as completed: flushes=%d log=%s", s.flushes, out)
+	if putErr == nil {
+		t.Fatal("expected failure")
 	}
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(p), ".client_jwts-*.tmp"))
+	if s.flushes != 0 || strings.Contains(out, "[jwt-store] write") {
+		t.Fatalf("refused write counted as completed: flushes=%d log=%s", s.flushes, out)
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, ".client_jwts-*.tmp"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("temp file leaked: %v, %v", matches, err)
+	}
+	if info, err := os.Stat(p); err != nil || !info.IsDir() {
+		t.Fatalf("refused write changed the store path: %v %v", info, err)
 	}
 }
 
