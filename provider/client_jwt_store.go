@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -586,6 +587,10 @@ func (s *clientJWTStore) matchesIdentity(key, id, network string) bool {
 	return ok && exists
 }
 
+// errIdentityOwnershipChanged reports a refused write because the durable
+// store no longer holds the entry this caller was allowed to change.
+var errIdentityOwnershipChanged = errors.New("identity ownership changed")
+
 func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]clientJWTEntry, deletes []string, check func(map[string]clientJWTEntry) bool) error {
 	// In-memory-only mode (HOME unavailable at init): nothing to persist.
 	if s.path == "" {
@@ -593,7 +598,7 @@ func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]client
 			s.entries = map[string]clientJWTEntry{}
 		}
 		if check != nil && !check(s.entries) {
-			return fmt.Errorf("identity ownership changed")
+			return errIdentityOwnershipChanged
 		}
 		for key, entry := range upserts {
 			s.entries[key] = entry
@@ -640,7 +645,7 @@ func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]client
 		merged = make(map[string]clientJWTEntry)
 	}
 	if check != nil && !check(baseline) {
-		return fmt.Errorf("identity ownership changed")
+		return errIdentityOwnershipChanged
 	}
 	// Re-apply the same staleness filter loadLocked used at startup. Without
 	// this, the raw on-disk reload above resurrects every entry that was
@@ -725,7 +730,7 @@ func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]client
 
 	if check != nil && !check(baseline) {
 		os.Remove(tmpPath)
-		return fmt.Errorf("identity ownership changed")
+		return errIdentityOwnershipChanged
 	}
 	if err := renameSynced(tmpPath, s.path); err != nil {
 		os.Remove(tmpPath)
