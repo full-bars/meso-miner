@@ -190,6 +190,49 @@ func TestDohDownServfailAfterHeldBackupMissWaitsForRest(t *testing.T) {
 	})
 }
 
+// A backup reply with no answer (SERVFAIL or NXDOMAIN) while defaults are
+// marked down still asks the remaining defaults, and a silent probe with a
+// backup SERVFAIL is bounded by the miss cap instead of waiting for the full
+// request timeout.
+func TestDohDownBackupNoAnswerAsksRemainingDefaults(t *testing.T) {
+	for _, probe := range []struct {
+		name   string
+		script dohScript
+	}{
+		{"probe fail", dohScript{say: "fail"}},
+		{"probe silent", dohScript{}},
+	} {
+		for _, backup := range []string{"servfail", "nxdomain"} {
+			scripts := dohScripts(dohScript{say: "192.0.2.1"}, dohScript{say: backup})
+			scripts["d1"] = probe.script
+			dohScriptTest(t, true, scripts, func(t *testing.T, cache *DohCache) {
+				addrs, _, took := dohScriptQuery(cache, 15*time.Second, "A", "name.example.com")
+				if !slices.Equal(addrs, []netip.Addr{netip.MustParseAddr("192.0.2.1")}) {
+					t.Errorf("%s + backup %s query: got %v after %s, want remaining defaults' answer", probe.name, backup, addrs, took)
+				}
+			})
+			dohScriptTest(t, true, scripts, func(t *testing.T, cache *DohCache) {
+				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+				defer cancel()
+				response, ok := cache.Forward(ctx, dnsmessage.TypeA, "name.example.com")
+				if !ok || len(parseDohWire(response, dnsmessage.TypeA).AddrTtls) != 1 {
+					t.Errorf("%s + backup %s forward: ok=%t, want remaining defaults' answer", probe.name, backup, ok)
+				}
+			})
+		}
+	}
+	// When the probe is silent, backups return SERVFAIL, and the remaining
+	// defaults fail, the lookup ends at the cap instead of waiting 15s.
+	scripts := dohScripts(dohScript{say: "fail"}, dohScript{say: "servfail"})
+	scripts["d1"] = dohScript{}
+	dohScriptTest(t, true, scripts, func(t *testing.T, cache *DohCache) {
+		addrs, authoritative, took := dohScriptQuery(cache, 15*time.Second, "A", "name.example.com")
+		if len(addrs) != 0 || authoritative || took > dohMissHoldCap+3*time.Second {
+			t.Errorf("silent probe + backup servfail: got %v authoritative=%t after %s, want bounded failure", addrs, authoritative, took)
+		}
+	})
+}
+
 // The negative TTL of a raw response's SOA record, as a stub reads it.
 func dohNegativeTtl(t *testing.T, response []byte) time.Duration {
 	var message dnsmessage.Message
@@ -305,12 +348,12 @@ func TestDohDownPublicAnswerWithinTheCapWins(t *testing.T) {
 
 // A miss with no earlier stage left ends at once.
 func TestDohDownMissEndsAtOnceAfterEarlierStages(t *testing.T) {
-	scripts := dohScripts(dohScript{}, dohScript{say: "nxdomain"})
-	scripts["d1"] = dohScript{say: "fail"}
+	scripts := dohScripts(dohScript{say: "fail"}, dohScript{say: "nxdomain"})
 	dohScriptTest(t, true, scripts, func(t *testing.T, cache *DohCache) {
 		_, authoritative, took := dohScriptQuery(cache, 15*time.Second, "A", "name.example.com")
-		// the backups start at once, one stagger apart
-		if !authoritative || took != cache.settings.DohServerStagger {
+		// the backups run one stagger apart, then the remaining three defaults
+		// fail one stagger apart, ending before dohMissHoldCap
+		if !authoritative || took != 3*cache.settings.DohServerStagger {
 			t.Errorf("authoritative=%t after %s", authoritative, took)
 		}
 		// no cap ended this one, so it keeps the fallback lifetime (60s)

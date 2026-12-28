@@ -174,6 +174,9 @@ type DohSettings struct {
 	// missSeen, when set, is told of each "no such name" or empty reply as it
 	// arrives, before the servers asked with it have finished (askWhileDown).
 	missSeen func()
+	// namedPlainDns is set while the plain DNS servers of these settings are the
+	// owner's named ones (effectiveDohSettings).
+	namedPlainDns bool
 	// MaxConcurrentResolutions bounds in-flight resolutions (DohCache.resolveSem) so a burst
 	// or flood of distinct names cannot fan out unbounded. 0 uses a sane default.
 	MaxConcurrentResolutions int
@@ -1387,7 +1390,7 @@ func (self *DohCache) resolve(ctx context.Context, q DohKey, now time.Time) ([]n
 		// resolver attempts consecutive whichever other lookups run meanwhile.
 		resolvedIps, err := self.remoteResolver.LookupIP(dnsLookupCtx(resolverCtx, self.remoteDnsNext), lookupNetwork, q.Domain)
 		if err == nil {
-			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, resolvedIps)
+			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, resolvedIps, settings.namedPlainDns)
 			for _, addr := range publicAddrs {
 				addrExpirations[addr] = now.Add(self.settings.LocalExpiration)
 			}
@@ -1418,7 +1421,7 @@ func (self *DohCache) resolve(ctx context.Context, q DohKey, now time.Time) ([]n
 		// try the local resolver, with its own per-lookup counter
 		resolvedIps, err := self.localResolver.LookupIP(dnsLookupCtx(resolverCtx, self.localDnsNext), lookupNetwork, q.Domain)
 		if err == nil {
-			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, resolvedIps)
+			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, resolvedIps, settings.namedPlainDns)
 			for _, addr := range publicAddrs {
 				addrExpirations[addr] = now.Add(self.settings.LocalExpiration)
 			}
@@ -1455,7 +1458,7 @@ func (self *DohCache) resolve(ctx context.Context, q DohKey, now time.Time) ([]n
 		// in Unicode form before it sends a query.
 		ips, err := self.bootstrapLookupIP(plainCtx, lookupNetwork, normalizeInternalDohName(q.Domain))
 		if err == nil {
-			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, ips)
+			publicAddrs, privateAddrs := checkPlainPlatformIps(settings, q.Domain, ips, false)
 			expiration := self.settings.fallbackExpiration()
 			for _, addr := range publicAddrs {
 				addrExpirations[addr] = now.Add(expiration)
@@ -1482,7 +1485,6 @@ func (self *DohCache) resolve(ctx context.Context, q DohKey, now time.Time) ([]n
 				addrExpirations[addr] = now.Add(minCacheTtl)
 			}
 			capHardExpiration(now.Add(minCacheTtl))
-			recordDohResponse()
 		}
 	}
 
