@@ -6,6 +6,13 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Repository**: github.com/full-bars/meso-miner  
 **Latest published release**: v2026.12.21-1130309520-meso (see [release notes](releases/v2026.12.21-1130309520-meso.md))
 
+## Retention telemetry log and ack event (2026-12-28)
+
+- A retained item acknowledged before its ack timeout no longer emits `retain_ack` with a negative held time. The event fires only when the item outlived the ack timeout, with a positive `held`.
+- Retention rows (`RETAIN`) go to `proxy_retention.log` beside `proxy_health.log`, rotated at 20 MB to `.1`. `proxy_health.log` keeps only proxy health transitions.
+
+---
+
 ## Send window and the peer's advertisement (2026-12-23)
 
 - After a peer holds data out of order, a send sequence stays within the receive window that peer advertises, for 30 seconds. The decoder for acks now reads that field. Before, it was dropped.
