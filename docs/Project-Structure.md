@@ -55,6 +55,8 @@ The Go files in the root directory are the shared engine. By prefix:
 | `message_pool*.go`, `memory_budget.go`, `sysmem_*.go`, `tuning.go` | Memory use and auto-tuning |
 | `jwt.go`, `api*.go` | Platform API client and tokens |
 | `protocol/` | The wire messages, including the optional post-quantum client identity key (`client_post_quantum_key.go`) and the check that refuses small-order and non-canonical Ed25519 public keys (`ed25519_public_key.go`) |
+| `log_quiet.go`, `backend_health.go`, `provider/log_level.go` | The opt-in quiet log level and the backend health summary that replaces the hidden lines. |
+
 | `log*.go`, `metrics_*.go`, `trace.go` | Logging and Prometheus metrics, including the scrape cache and per-proxy series limit |
 
 Test files sit beside the code they test (`*_test.go`). A check that fails once and passes on a re-run is a flaky test. See [Known Flaky Tests](https://github.com/full-bars/meso-miner/wiki/Known-Flaky-Tests) for the known ones and how to re-run one.

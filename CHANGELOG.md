@@ -9,6 +9,8 @@
 - **Count of users' IPv6 connections through proxies.** The provider counts how many worked, failed, and were rescued because a user's IPv6 dial is now always tried. It shows on the urtop IPv4 / IPv6 page, in `/metrics` as `urnet_client_ipv6_*`, and in the important log as `[ipv6][client]`. The counts survive restarts.
 - **The proxy traffic report shows IPv6 per proxy.** `urnet-tools proxy traffic` adds IPv6 billable and total columns. The totals survive restarts.
 - **Fewer DNS lookups from the proxy UDP check.** The IPv4 address of the STUN server is kept for 60 seconds. An unanswered check looks it up again early.
+- **Quiet log level (opt-in).** `urnet-tools set log-level quiet` (or `URNETWORK_LOG_LEVEL=quiet`) hides the successful `[net][s]select` lines, `[contract] acquired`, `closed` and `checkpointed`, `contract set`, the per-tag pool lines and the per-proxy `[traffic]` lines, live, with no restart. A `[health][backend]` summary every 5 minutes and a warning when a proxy has no good backend request replace them. Errors, warnings and state changes stay. The default stays `normal`.
+
 - **urtop shows how many bytes are moved for each billable byte.** The Total traffic panel title adds `wire 1.8× billable`, both directions together over the graph window. It is left out when almost nothing billable is moving or the title does not fit.
 
 - **urtop shows the proxies held by the platform beside the heatmap counts.** The Health heatmap legend adds `<n> held by the platform` when the platform's client limit is holding any, hidden at zero and shortened to `<n> held` or dropped on a narrow panel so the state counts stay readable.

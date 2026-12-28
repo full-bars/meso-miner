@@ -11,6 +11,14 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 - A retained item acknowledged before its ack timeout no longer emits `retain_ack` with a negative held time. The event fires only when the item outlived the ack timeout, with a positive `held`.
 - Retention rows (`RETAIN`) go to `proxy_retention.log` beside `proxy_health.log`, rotated at 20 MB to `.1`. `proxy_health.log` keeps only proxy health transitions.
 
+## Quiet log level and backend health summary (2026-12-27)
+
+**Purpose**: Cut the log volume of a large proxy pool without losing the facts that the per-request lines carried. Opt-in, never the default.
+
+**Files Modified**: `log_quiet.go` and `backend_health.go` (new), `net_http.go`, `transfer_contract_manager.go`, `transfer.go`, `message_pool.go`, `proxy_health.go`, `provider/log_level.go` (new), `provider/main.go`, `provider/control_socket.go`, `provider/control_state.go`, `internal/urnettools`.
+
+**Sync notes**: keep the `QuietLog()` gates around the hidden lines, keep `noteBackendRequest` at the end of `httpSerial` and `HttpParallel`, and never gate an error or state change line.
+
 ---
 
 ## Send window and the peer's advertisement (2026-12-23)
