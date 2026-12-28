@@ -387,7 +387,7 @@ What it does while the backend is failing:
 - **One dial round.** A failed platform dial gives up after one pass over the dialers instead of retrying them until the 15 s deadline.
 - **Byte breaker.** If failed attempts burn more than 256 KiB/s (about 22 GB/day) the budget is cut whatever the verdict says.
 - **Flap guard.** A session that dies in under 60 s makes that proxy wait (5 s doubling to 60 s, jittered) before it reconnects.
-- **Identities are protected.** Automatic eviction of a saved client identity is off unless `URNETWORK_EVICT_REVOKED_IDENTITIES=1`. With it on, an identity is evicted only after 5 explicit refusals (HTTP 401 or 403) from a healthy backend, never on timeouts and never during an outage. The degraded-proxy reaper also holds off while an outage is under way and for 30 minutes after.
+- **Saved identities.** The provider checks a refused login with the platform. It no longer evicts a login after five failures. The old `URNETWORK_EVICT_REVOKED_IDENTITIES` switch has no effect. The degraded-proxy reaper still waits during an outage and for 30 minutes after.
 - **Restart during an outage.** A throttled budget keeps a marker file at `~/.urnetwork/govern_outage`. A restart that finds one under 10 minutes old starts at the floor and ramps on evidence; a healthy restart or hot swap pays nothing.
 
 What to look at:
@@ -426,3 +426,13 @@ The provider role enforces a provider-local guard on egress traffic from remote 
 - **`provider-local`:** Drops destinations that are this host's own public IPv4 interface addresses (each address alone, plus its interface subnet when that subnet is `/28` or narrower), the `/56` around each public IPv6 interface address (never narrower than its `/64`, and a wider interface prefix is kept as reported down to `/48`), platform-observed public addresses (IPv4 exact, IPv6 at the configured width, default `/56`; includes `URNETWORK_PUBLIC_IP` and the auto-detected public IPv4 and IPv6), or service anycast addresses (`192.0.0.9`, `192.0.0.10`, `2001:1::1`, `2001:1::2`, `2001:1::3`). A refusal drops the packet and does not report the consumer for abuse.
 - **Before the first read:** Until the provider completes its first interface-address read, only the observed and anycast addresses are refused; every other public destination is allowed. The provider logs one warning while the read is refused and one line when it succeeds.
 - **Not refused:** Neighbouring addresses outside the interface address, its `/28` or narrower subnet, or its `/56` stay public. Same-network (`Network` mode) traffic bypasses the guard so a user's own devices can reach their own LAN. The client role has no guard.
+
+## Automatic client identity recovery
+
+Recovery is on by default. If you remove a client on the website while its slot is still configured, the slot can register again. Remove the proxy from your configuration or turn off the direct slot to retire it.
+
+Use `urnet-tools set identity-self-heal off` to stop new replacement attempts. Use `urnet-tools set identity-self-heal on` to allow them again. The changes apply to running slots. Set `URNETWORK_IDENTITY_SELF_HEAL=0` at startup to keep replacement off even with a live override. Same-ID renewal continues in both cases.
+
+The provider tries the saved ID first. It requires two missing-client replies for that ID from the same network account. It waits 60 to 90 seconds before the second check. A timeout or an HTTP refusal cannot authorize a replacement.
+
+Automatic replacements share one budget per network in the provider state directory. The provider reserves one attempt every 20 to 22 minutes and at most one per slot in 24 hours. The reservation survives a restart, even if a reply is lost. Independent state directories have independent budgets. A client limit, a rate limit or a backend outage can delay recovery further. Keep hot restart on so a restart can reuse saved IDs. The budget applies to replacements, not first registration.
