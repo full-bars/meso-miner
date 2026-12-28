@@ -68,6 +68,7 @@ type clientJWTStore struct {
 	mu      sync.Mutex
 	path    string
 	loaded  bool
+	loadErr error
 	entries map[string]clientJWTEntry
 	// flushes counts durable rewrites of the store file. Each one reads,
 	// re-encodes and fsyncs the whole file, so callers that change many
@@ -244,20 +245,30 @@ func (s *clientJWTStore) loadLocked() {
 		return
 	}
 	s.loaded = true
+	s.loadErr = nil
+	if s.path == "" {
+		return
+	}
 
 	data, err := os.ReadFile(s.path)
 	if err != nil {
-		// Missing or unreadable: treat as an empty store. Every identity
-		// mints fresh, same as before this feature existed.
+		if !os.IsNotExist(err) {
+			s.loadErr = err
+		}
 		return
 	}
 
 	var entries map[string]clientJWTEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		// Snapshot the raw bytes before we toss them — the operator can
-		// inspect a corrupt file or hand it to a recovery tool.
-		s.snapshotLocked(data, 0)
-		tlog("⚠️ [jwt-store] corrupt %s, starting fresh: %v\n", s.path, err)
+	if err := json.Unmarshal(data, &entries); err != nil || entries == nil {
+		s.loadErr = fmt.Errorf("saved client logins are unreadable")
+		// Repeated reads of a damaged file must leave every good backup intact.
+		path := s.path + ".corrupt"
+		if prev, err := os.ReadFile(path); err != nil || !bytes.Equal(prev, data) {
+			if err := atomicWriteFileSynced(path, data, 0600); err != nil {
+				tlog("[jwt-store] could not save damaged login file: %v\n", err)
+			}
+		}
+		tlog("⚠️ [jwt-store] corrupt %s, keeping file for recovery\n", s.path)
 		return
 	}
 
@@ -354,8 +365,20 @@ func pruneOldBackupsLocked(dir, base string) {
 	}
 }
 
-// Get returns the stored entry for key, if any. It does not validate
-// expiry/age — callers decide whether the entry is still usable.
+// login distinguishes a new slot from an unreadable store. Retry a failed
+// load so an operator can restore the file while the provider is running.
+func (s *clientJWTStore) login(key string) (clientJWTEntry, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadErr != nil {
+		s.loaded = false
+	}
+	s.loadLocked()
+	entry, ok := s.entries[key]
+	return entry, ok, s.loadErr
+}
+
+// Get returns the stored entry. Callers validate its expiry.
 func (s *clientJWTStore) Get(key string) (clientJWTEntry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -463,8 +486,109 @@ func (s *clientJWTStore) flushBatchLocked(upserts map[string]clientJWTEntry, del
 // a rewrite, because the bytes on disk are the bytes we would have renamed in.
 // site and op only label the cause line.
 func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]clientJWTEntry, deletes []string) error {
+	return s.flushChecked(site, op, upserts, deletes, nil)
+}
+
+// rotate writes a replacement only while the disk still holds the entry that
+// was confirmed missing. existed reports whether that entry was on disk, so a
+// damaged entry with an empty token can still be replaced. Callers re-read the
+// disk token under the write lock before calling so a concurrent writer cannot
+// be clobbered.
+func (s *clientJWTStore) rotate(key, oldID, old string, existed bool, entry clientJWTEntry, current func() bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.flushChecked(callSite(2), "rotate", map[string]clientJWTEntry{key: entry}, nil, func(disk map[string]clientJWTEntry) bool {
+		if !current() {
+			return false
+		}
+		existing, ok := disk[key]
+		if !existed {
+			return !ok
+		}
+		return ok && existing.ClientID == oldID && existing.ByClientJWT == old && (existing.NetworkID == "" || existing.NetworkID == entry.NetworkID)
+	})
+}
+
+// rotateSameIdentity persists a renewal of the same client ID. The token on
+// disk may differ, or the entry may be missing after a failed save, but an
+// entry for another client ID or network is never overwritten.
+func (s *clientJWTStore) rotateSameIdentity(key string, entry clientJWTEntry, current func() bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	return s.flushChecked(callSite(2), "renew", map[string]clientJWTEntry{key: entry}, nil, func(disk map[string]clientJWTEntry) bool {
+		if !current() {
+			return false
+		}
+		existing, ok := disk[key]
+		if !ok {
+			return true
+		}
+		if existing.ClientID != entry.ClientID {
+			return false
+		}
+		return existing.NetworkID == "" || existing.NetworkID == entry.NetworkID
+	})
+}
+
+// identityToken returns the saved token for key when the disk entry is absent
+// or still names the same client ID and network. A missing entry returns an
+// empty token with exists false and ok true. Any read or mismatch failure is
+// ok false.
+func (s *clientJWTStore) identityToken(key, id, network string) (string, bool, bool) {
+	if s.path == "" {
+		return "", false, true
+	}
+	unlock, err := acquireJWTStoreLock(s.path)
+	if err != nil {
+		return "", false, false
+	}
+	defer unlock()
+	var disk map[string]clientJWTEntry
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, true
+		}
+		return "", false, false
+	}
+	if json.Unmarshal(data, &disk) != nil || disk == nil {
+		return "", false, false
+	}
+	existing, ok := disk[key]
+	if !ok {
+		return "", false, true
+	}
+	if existing.ClientID != id || (existing.NetworkID != "" && existing.NetworkID != network) {
+		return "", false, false
+	}
+	return existing.ByClientJWT, true, true
+}
+
+// matchesIdentity reports whether the durable entry for key names id and
+// network. The token is not compared, so a same-ID renewal by another process
+// does not hide the entry.
+func (s *clientJWTStore) matchesIdentity(key, id, network string) bool {
+	_, exists, ok := s.identityToken(key, id, network)
+	return ok && exists
+}
+
+func (s *clientJWTStore) flushChecked(site, op string, upserts map[string]clientJWTEntry, deletes []string, check func(map[string]clientJWTEntry) bool) error {
 	// In-memory-only mode (HOME unavailable at init): nothing to persist.
 	if s.path == "" {
+		if s.entries == nil {
+			s.entries = map[string]clientJWTEntry{}
+		}
+		if check != nil && !check(s.entries) {
+			return fmt.Errorf("identity ownership changed")
+		}
+		for key, entry := range upserts {
+			s.entries[key] = entry
+		}
+		for _, key := range deletes {
+			delete(s.entries, key)
+		}
 		return nil
 	}
 	dir := filepath.Dir(s.path)
@@ -485,23 +609,33 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 	merged := s.entries
 	var diskBytes []byte
 	var baseline map[string]clientJWTEntry
-	if data, err := os.ReadFile(s.path); err == nil && len(data) > 0 {
+	if data, err := os.ReadFile(s.path); err == nil {
 		var onDisk map[string]clientJWTEntry
-		if jsonErr := json.Unmarshal(data, &onDisk); jsonErr == nil {
+		if jsonErr := json.Unmarshal(data, &onDisk); jsonErr == nil && onDisk != nil {
 			merged = onDisk
 			diskBytes = data
 			baseline = make(map[string]clientJWTEntry, len(onDisk))
 			for key, entry := range onDisk {
 				baseline[key] = entry
 			}
+		} else {
+			return fmt.Errorf("refusing to overwrite unreadable client logins")
 		}
-		// A corrupt on-disk file falls back to this process's in-memory
-		// entries (merged stays s.entries) rather than failing the flush —
-		// loadLocked already snapshotted the corrupt bytes for recovery.
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	if merged == nil {
 		merged = make(map[string]clientJWTEntry)
 	}
+	if check != nil && !check(baseline) {
+		return fmt.Errorf("identity ownership changed")
+	}
+	// Re-apply the same staleness filter loadLocked used at startup. Without
+	// this, the raw on-disk reload above resurrects every entry that was
+	// pruned in memory at load time: this flush is for an unrelated key, but
+	// it writes the whole merged map, so skipping the filter here would
+	// write the stale entries straight back to disk on the next flush of any
+	// key, forever undoing the prune.
 	// Carry in-memory last-use stamps over the on-disk copy of the same identity.
 	for key, mem := range s.entries {
 		if disk, ok := merged[key]; ok && disk.ClientID == mem.ClientID && mem.LastUsedAt.After(disk.LastUsedAt) {
@@ -538,14 +672,14 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 			change.added++
 		}
 	}
-	s.entries = merged
 
-	data, err := json.MarshalIndent(s.entries, "", "  ")
+	data, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return err
 	}
 
 	if diskBytes != nil && bytes.Equal(data, diskBytes) {
+		s.entries = merged
 		s.skipped++
 		s.logWriteLocked(site, op, "skip", len(merged), change, len(data))
 		return nil
@@ -577,13 +711,18 @@ func (s *clientJWTStore) flushBatchAt(site, op string, upserts map[string]client
 		return err
 	}
 
-	if err := os.Rename(tmpPath, s.path); err != nil {
+	if check != nil && !check(baseline) {
+		os.Remove(tmpPath)
+		return fmt.Errorf("identity ownership changed")
+	}
+	if err := renameSynced(tmpPath, s.path); err != nil {
 		os.Remove(tmpPath)
 		return err
 	}
 	if err := durablesync.SyncParent(s.path); err != nil {
 		return err
 	}
+	s.entries = merged
 	s.flushes++
 	s.logWriteLocked(site, op, "write", len(merged), change, len(data))
 	return nil
@@ -696,4 +835,14 @@ func (s *clientJWTStore) Count() int {
 	defer s.mu.Unlock()
 	s.loadLocked()
 	return len(s.entries)
+}
+
+// repairLogin fixes a damaged client ID only if the original entry is unchanged.
+func (s *clientJWTStore) repairLogin(key string, original, next clientJWTEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.flushChecked(callSite(2), "repair", map[string]clientJWTEntry{key: next}, nil, func(disk map[string]clientJWTEntry) bool {
+		e, ok := disk[key]
+		return ok && e.sameAs(original)
+	})
 }
