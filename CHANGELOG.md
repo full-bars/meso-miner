@@ -2,6 +2,7 @@
 ### Security
 
 - Root uninstall on Unix checks both removal paths before stopping the provider and keeps directory handles open so a changed link cannot redirect cleanup.
+- Root uninstall with `sudo` on macOS and FreeBSD accepts the state under `$HOME` of a stopped install. A symlinked `/usr/local` or `/opt` that only root can change is followed. A relative or unclean binary path is left in place with a warning and the rest is still removed.
 
 - **IPv6 traffic per proxy is saved.** The IPv6 part of each proxy's totals now survives restarts. `proxy_traffic.state` shows it in the `IPV6 BILLABLE` and `IPV6 TOTAL` columns, and the urtop IPv4 / IPv6 page shows the billable sum for proxies and, apart from it, for the direct connection. That line and the log count a failed IPv6 dial only when the proxy is known to reach IPv6. Traffic from before this version counts as IPv4.
 - **Count of users' IPv6 connections through proxies.** The provider counts how many worked, failed, and were rescued because a user's IPv6 dial is now always tried. It shows on the urtop IPv4 / IPv6 page, in `/metrics` as `urnet_client_ipv6_*`, and in the important log as `[ipv6][client]`. The counts survive restarts.
