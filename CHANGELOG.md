@@ -4,10 +4,14 @@
 - Root uninstall on Unix checks both removal paths before stopping the provider and keeps directory handles open so a changed link cannot redirect cleanup.
 - Root uninstall with `sudo` on macOS and FreeBSD accepts the state under `$HOME` of a stopped install. A symlinked `/usr/local` or `/opt` that only root can change is followed. A relative or unclean binary path is left in place with a warning and the rest is still removed.
 - Root uninstall on Unix removes a binary outside the provider's home only when it is a provider build. A process is found by its name, which any user can set.
+- The fleet payout wallet check (`urnet-tools fleet wallet set` and `clear`) holds the pin lock, so a change does not land during a pin, signature or resend. The provider reads the check again before each commit. Every saved sibling slot of the same network is checked for a different wallet pin. A state file that is not a regular file stops signing.
 
 ### Provider identities
 
 - A running slot can recover a client removed on the website. It renews the same ID first and saves a replacement before it rebuilds the session. Use `urnet-tools set identity-self-heal off` to disable replacement.
+- Replacements are paced. Replacement creates are spaced about 5 seconds apart, and a slot waits 24 hours between its replacements. A clear refusal holds every slot for 5 minutes, doubling to 1 hour while refusals continue.
+- A replacement needs the saved login to match the client it replaces. A renewal that another client writer displaced is refused and does not save its token.
+- A repeated missing-client answer from the account sign-in goes to the confirmation check. A client bearer for a sibling client never proves that a client is gone.
 
 - **Top 200 spots need no command.** When a network claims a Top 200 spot from the app, a chosen provider checks the fleet binding and signs it with its own client key. The fleet hotkey is never on the host. `--no-fleet-auto-sign` or `URNETWORK_FLEET_AUTO_SIGN=0` turns it off. `provider fleet leave` ends a binding, and `provider fleet reset` accepts a changed coldkey or hotkey. A running provider asks the platform about its network at random times, at most every ten minutes.
 
@@ -96,6 +100,7 @@
 
 ### Fixed
 
+- **A limited extender keeps its Retry-After.** The provider waits at least as long as the extender names before it probes again, also when the extender leaves the probe window.
 - **Retention telemetry no longer fills the proxy health history.** A retained item acknowledged before its ack timeout no longer logs a `retain_ack` row with a negative held time. Retention rows go to `proxy_retention.log` (rotated at 20 MB, one generation kept), so `proxy_health.log` keeps the dead, recovered and never-up history.
 - **Dead default DoH servers are no longer waited for.** After the default servers gave no response, a lookup asks one of them in turn (or one per IP family on dual-stack lists), the backups about a second later, and the other defaults when the backups give no address. A slow working default still clears the down mark when its probe finishes. A "no such name" or empty reply waits for the remaining servers so a slow working default is not cut off, and one taken at a deadline is cached for at most 30 seconds.
 - **A false DNS answer for a platform name is dropped.** An unspecified, loopback, link local or multicast address for a name under `bringyour.com` or `ur.network` is dropped in both DoH and plain DNS answers, and the other servers are asked. A private or ULA address from a default or backup server is used only when no server gives a public one, and is cached for at most 30 seconds without serve-stale. A private address from a server named with `dns-servers` is trusted directly.
