@@ -288,8 +288,8 @@ func TestTopBlendSummaryCountsOnlyUp(t *testing.T) {
 	b := tui.New(140, 40)
 	m.render(b)
 	out := b.String()
-	if !strings.Contains(out, "Up") || !strings.Contains(out, "58 / 60") {
-		t.Fatalf("summary strip missing Up 58 / 60:\n%s", out)
+	if !strings.Contains(out, "Connected") || !strings.Contains(out, "58 / 60") {
+		t.Fatalf("summary strip missing Connected 58 / 60:\n%s", out)
 	}
 	if strings.Contains(out, "60 / 60") {
 		t.Fatalf("summary strip still counts dropped proxies as up:\n%s", out)
