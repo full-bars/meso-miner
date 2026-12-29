@@ -124,7 +124,7 @@ An interrupted save of `extender_directory.json` can leave a temporary file next
 | UDP 4053 | DNS carrier | Optional. Control it with `extender-udp4053` or `URNETWORK_EXTENDER_UDP4053`. See the note on DNS below. |
 | UDP 53 | Second DNS port | Optional. Control it with `extender-udp53` or `URNETWORK_EXTENDER_UDP53`. Setup can lower the bind threshold with `--udp53`. Manage firewall access separately. Legacy `URNETWORK_EXTENDER_DNS53=off` also skips it when neither `extender-udp53` nor `URNETWORK_EXTENDER_UDP53` is set. |
 
-TCP 443 gates everything. The extender binds it first, and **while it fails no other port is opened**: the platform could not list the host anyway, so nothing could use them. It retries every three minutes and opens the rest once it has the port. It says so plainly, naming what holds the port when the host will tell it:
+TCP 443 gates the ports. The extender binds it first, and **while it fails no other port is opened** unless the webrtc carrier (below) can list the host: without that, the platform could not list the host, so nothing could use them. It retries every three minutes and opens the rest once it has the port. It says so plainly, naming what holds the port when the host will tell it:
 
 ```text
 🌉❌ [extender] CANNOT USE tcp 443: listen tcp :443: bind: address already in use. Port 443 is held by caddy (pid 894). The platform proves an extender by dialing back to it on tcp 443, so while that port is taken this host will NOT be listed and no clients will be sent to it, so every other extender port stays closed until tcp 443 can be bound. Free the port (stop or move whatever holds it). The bind is retried every 3m0s; next attempt at 17:42.
@@ -135,6 +135,18 @@ A reminder repeats every 30 minutes while the port stays blocked. When it comes 
 **About the DNS ports.** The DNS carrier also answers ordinary DNS questions from anyone who can reach the port, resolved over DoH and rate limited per source and in total, so that from outside it looks like a small rate-limited resolver. That is part of its camouflage; it is upstream's design. It is not limited to the platform's hosts. Port 53 is probed by scanners much more than 4053. Firewall UDP 4053 and 53 like any resolver you do not want to expose, or turn the role off. Without them the host is still listed over TCP. The DNS carrier bounds request and response sections (up to 2 questions and 16 answers for carrier traffic, with a 16-question parse ceiling for ordinary DNS), caps fragment sizes, checks section counts before the parser allocates, requires the pump header label to decode to 18 bytes, and returns an error instead of stalling the worker. Ordinary multi-question DNS queries of up to 16 questions still reach the other-DNS handler when one is configured.
 
 TCP 443 needs root, an unprivileged-port sysctl threshold of 443 or lower, or the file capability `cap_net_bind_service`. The Docker image runs as root. The sysctl route is for single-purpose hosts: it writes `net.ipv4.ip_unprivileged_port_start=443` to `/etc/sysctl.d/99-urnetwork-extender.conf` and applies it with `sysctl --system`. It avoids a file capability, but any local user can then bind ports 443 and above. The file capability route can leave the running provider unreadable to an unprivileged updater, because a process with file capabilities is non-dumpable. Replacing the provider binary can remove the file capability; the installer restores it after a swap and warns if it cannot verify it.
+
+## WebRTC carrier
+
+The webrtc carrier reaches a host that has no public inbound address. A client sends an offer through the platform to the provider's direct slot, and the two sides open a direct path by ICE hole punching. The same extender request then runs over that path. The client checks the extender's identity with its published key, as on the other carriers.
+
+It opens no fixed listening port. Each connection uses a short-lived UDP port, and both sides ask public STUN servers for their outside address. The DTLS ClientHello of this carrier is varied so that it does not look like a fixed WebRTC library.
+
+It is on by default. The provider serves it and offers it to the platform only while the direct slot is connected. Proxy slots never use it. The provider's own direct dials to other extenders can also use it.
+
+With the carrier on, a host whose TCP 443 is held by another program is still offered, over webrtc, and the UDP ports are then bound as well. Set `URNETWORK_EXTENDER_WEBRTC=off` to turn the carrier off, both serving and dialing. There is no `urnet-tools set` key for it yet.
+
+A strict NAT or a firewall that blocks UDP can stop the hole punching. The `ports` line in status shows `webrtc` while it is offered. The per-carrier traffic table does not count webrtc.
 
 ## Choosing carriers
 
@@ -274,7 +286,7 @@ Most clouds put a second firewall in front of your VM, and it blocks inbound tra
 
 Allow IPv6 separately if the provider's rules are per address family (GCP and AWS rules are; add an IPv6 source range `::/0` alongside IPv4 `0.0.0.0/0`). If activation works for IPv4 but not IPv6, or the log says the UDP ports did not answer, this is the first place to look.
 
-A router in front of a home or office host needs the ports forwarded to it. A host behind carrier-grade NAT cannot receive inbound connections at all and cannot be an extender.
+A router in front of a home or office host needs the ports forwarded to it. A host behind carrier-grade NAT cannot receive inbound connections. It can be an extender only over the [webrtc carrier](#webrtc-carrier), when hole punching works through that NAT.
 
 You can tell what the platform could reach from the activation warning. For example, `the platform left out udp 443 (quic)` means that carrier failed the platform's probe even though the family activated. Check the named port in the host firewall and any cloud security group. The health line and status continue to show it as `bound, probe failed`. The next renewal retries it; a ✅ line says when the platform accepts it.
 
