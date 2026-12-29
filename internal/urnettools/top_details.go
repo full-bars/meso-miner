@@ -123,6 +123,10 @@ func (m *topModel) drawNowPopup(content *tui.Buffer) {
 		switch {
 		case m.showPeaks:
 			m.showPeaks = false
+		case m.showEncryption:
+			// The sessions row already carries these counts, so the table
+			// gives way before any figure that has no other place.
+			m.showEncryption = false
 		case m.uniqueClientRows > 1:
 			m.uniqueClientRows--
 		case m.showFamilyRates:
