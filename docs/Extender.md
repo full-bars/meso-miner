@@ -29,8 +29,7 @@ Discovery serves the platform's extender directory to clients. When the extender
 - `feed-only` serves the directory feed and refuses gossip.
 - `on` serves the feed and joins the gossip mesh.
 
-Use `urnet-tools set extender-discovery off` or `urnet-tools set extender-discovery feed-only` to change modes; `on` restores feed and gossip. The setting applies live and survives restarts. Check `urnet-tools extender status` or `urnet-tools status` for its state, peer ID, peer count, subscribers and startup failures. `urnet-tools top` shows the discovery state and counts in the Extender box and the `v` details panel. A running state means the local role started, not that peers have connected; zero peers means mesh connectivity is not yet demonstrated. On updated providers, the active directory record count includes all sources and is not proof of gossip. The valid-message count and last-received time show messages received from peers that passed validation and were accepted for directory application (including duplicates), since the gossip role started. A zero count does not prove failure: gossip carries live updates and there may not have been a new message yet. Apply errors count directory application failures, not messages rejected by the network validator. Older providers omit these counters.
-
+Use `urnet-tools set extender-discovery off` or `urnet-tools set extender-discovery feed-only` to change modes; `on` restores feed and gossip. The setting applies live and survives restarts. Check `urnet-tools extender status` or `urnet-tools status` for its state, peer ID, peer count, subscribers and startup failures. `urnet-tools top` shows the discovery state and counts in the Extender box and the `v` details panel. A running state means the local role started, not that peers have connected; zero peers means mesh connectivity is not yet demonstrated. On updated providers, the active directory record count includes all sources and is not proof of gossip. The valid-message count and last-received time show messages received from peers that passed validation and were accepted for directory application (including duplicates), since the gossip role started. A zero count does not prove failure: gossip carries live updates and there may not have been a new message yet. Apply errors count directory application failures, not messages rejected by the network validator. Older providers omit these counters. A private extender (shared secrets configured) always keeps discovery off and refuses any other mode.
 A host waiting for platform root keys or retrying a failed discovery start keeps working as an extender. It refuses both discovery services until discovery starts. A feed-only role costs little. A gossip role keeps up to 16 mesh peers and 256 feed subscribers.
 
 ### Gossip diagnostics and events
@@ -178,6 +177,36 @@ UDP 53 is tried by default. A port already in use cannot bind. On Linux, a non-r
 | `disabled by setting` | `extender-udp53 off` turned it off. |
 
 Providers that predate this show `not reported` in `top` when UDP 53 is not bound.
+
+## Private extenders
+
+A private extender accepts only clients that present a shared secret. Use it to connect a provider to an extender you control without asking the platform to list it.
+
+**Make this host a private extender.** Give it one or more shared secrets, one per line:
+
+```sh
+printf '%s\n' "$SECRET" | urnet-tools extender secrets set
+urnet-tools extender secrets set --from-file /etc/urnetwork/extender-secrets
+urnet-tools extender secrets status
+urnet-tools extender secrets clear
+```
+
+The secrets are stored in `.provider.extender.secrets` in the provider state directory (mode 0600) and never appear in argv, logs, status or metrics. `clear` returns the host to an open extender. Startup variables: `URNETWORK_EXTENDER_SECRETS` (comma or newline separated), `URNETWORK_EXTENDER_SECRETS_FILE`, and the state file from the command above, which wins over both. A configured source that cannot be read or has no secrets stops the extender role from starting instead of falling back to open.
+
+A private extender skips public activation, public discovery and public gossip, so the platform does not list it. A listing the platform made before the switch stays valid until it expires (about 24 hours). The extender still answers ordinary DNS queries on UDP 4053 and UDP 53 without a secret; firewall those ports or turn the carriers off as described above. The shared-secret check limits who can relay traffic through the extender; it is not strong authentication of the client.
+
+**Point the direct slot at a private extender.** Give the provider the extender's address and its secret (from stdin) or a file of `<ip> <secret>` lines:
+
+```sh
+printf '%s\n' "$SECRET" | urnet-tools extender private set 192.0.2.10
+urnet-tools extender private set --from-file /etc/urnetwork/private-extenders
+urnet-tools extender private status
+urnet-tools extender private clear
+```
+
+The override is stored in `.provider.extender.private` (mode 0600). Startup variables, highest precedence first after the state file: `URNETWORK_PRIVATE_EXTENDER_FILE`, `URNETWORK_PRIVATE_EXTENDER_ADDRESS` with `URNETWORK_PRIVATE_EXTENDER_SECRET`, then `URNETWORK_PRIVATE_EXTENDERS` (comma or newline separated `<ip> <secret>` or `<ip>=<secret>` entries).
+
+While the override is set, the direct slot's platform connection and the provider's JWT refresh dial only the configured private extenders. The direct slot runs the single legacy platform transport instead of the family-pinned IPv4 and IPv6 transports, because those cannot carry manual extenders; `ip-version` is stored but does not switch the running group until the override is cleared. Proxy slots are not changed. A configured override that cannot be read stops the direct slot from starting rather than dialing the platform directly; `urnet-tools extender status` shows the error. `urnet-tools extender private clear` returns the direct slot to normal discovery.
 
 ## Camouflage
 
