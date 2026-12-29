@@ -665,7 +665,8 @@ func (r *extenderRole) run() {
 		// The primary server exists once tcp 443 was bound, or without it when the
 		// webrtc carrier has a client or tcp is disabled. When tcp 443 is
 		// configured and missing or lost while the role runs, retry it on its own
-		// server so rebinding it never interrupts the udp carriers.		tcpTimer := time.NewTimer(r.config.retryInterval)
+		// server so rebinding it never interrupts the udp carriers.
+		tcpTimer := time.NewTimer(r.config.retryInterval)
 		tcpRetryC := tcpTimer.C
 		if !r.tcpConfigured() || r.tcpBound() {
 			if !tcpTimer.Stop() {
