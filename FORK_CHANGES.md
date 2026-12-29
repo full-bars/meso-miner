@@ -6,6 +6,17 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Repository**: github.com/full-bars/meso-miner  
 **Latest published release**: v2026.12.21-1130309520-meso (see [release notes](releases/v2026.12.21-1130309520-meso.md))
 
+## WebRTC carrier, private extenders, carrier switches, encryption table and DNS defaults (2026-12-29)
+
+- The extender can be reached over a webrtc carrier with no public inbound address. It is on by default on the direct slot only. `URNETWORK_EXTENDER_WEBRTC=off` turns it off. One extender answers at most 64 sessions, 8 per source (`net_extender_webrtc*.go`).
+- Private extender mode and a direct slot override use shared secrets in 0600 state files (`urnet-tools extender secrets` and `extender private`). An invalid override fails closed.
+- Each socket carrier has its own switch (`extender_tcp443`, `extender_udp443`, `extender_udp4053`, `extender_udp53`), all on by default.
+- `urnet-tools status` and `top` show post-quantum, classical and TLS only figures. Proxy counts in status, logs and metrics leave out the direct connection.
+- Default DoH servers are Cloudflare, Quad9 unfiltered and DNS.SB (`net_http_doh.go`). Server response times are kept in `.doh_speeds`.
+- See CHANGELOG.md for the full list and `docs/Extender.md` for the extender.
+
+---
+
 ## Retention telemetry log and ack event (2026-12-28)
 
 - A retained item acknowledged before its ack timeout no longer emits `retain_ack` with a negative held time. The event fires only when the item outlived the ack timeout, with a positive `held`.

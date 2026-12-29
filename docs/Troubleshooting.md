@@ -299,7 +299,7 @@ Retention lines go to `proxy_retention.log`, not to `proxy_health.log`. The file
 
 `[doh]secure DNS keeps failing` means that no DoH server responded for 5 names in a row, and plain DNS answered them. The network can read and change plain DNS. The provider keeps running.
 
-- Check that the host can reach port 443 of `1.1.1.1` or `9.9.9.9`.
+- Check that the host can reach port 443 of `1.1.1.1` or `9.9.9.10`.
 - Keep the backup servers on (`urnet-tools set dns-backup on`).
 - Name a server that works on your network with `urnet-tools set dns-servers <list>`.
 - Watch `urnet_doh_plain_dns_fallback_total` to see if it still rises.
