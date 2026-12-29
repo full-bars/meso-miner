@@ -285,7 +285,7 @@ Adding and managing proxies is covered in [Adding Proxies](https://github.com/fu
 
 ### Proxy doctor
 
-Run `urnet-tools proxy doctor`. The first line is the verdict. The lines below it are warnings and the next step. It changes nothing in the provider.
+Run `urnet-tools proxy doctor`. The first line is the verdict. The lines below it are warnings and the next step. It changes no setting and stops no proxy.
 
 - Add `--json` for a machine-readable answer.
 - Add `--dry-run` to skip every question to the platform.

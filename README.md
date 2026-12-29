@@ -308,6 +308,8 @@ See [Docker Deployment](https://github.com/full-bars/meso-miner/wiki/Docker-Depl
 | `urnet-tools proxy trim [<count>\|off]` | You want to enforce a hard cap, shedding worst A-F reachability graded proxies first. `off` clears the cap |
 | `urnet-tools proxy traffic` | You want to see active clients, bandwidth, and **Max Age** per proxy |
 | `urnet-tools proxy health` | You need to see which proxies are `DEAD` vs `DEGRADED` vs `UP` |
+| `urnet-tools proxy doctor [--json] [--dry-run]` | Proxies are missing or earn nothing and you want the reason in plain words. Exit code 0 means no warnings, 2 means warnings |
+| `urnet-tools diag [--profile] [--share]` | A provider misbehaves and you need evidence for support. The default is light. `--share` also writes a redacted archive that is safe to send |
 | `urnet-tools logs [N]` (or `urlogs` on Linux) | You want the last log lines (250 by default) and then the live log, from RAM or from disk |
 | `urnet-tools optimize` | You just added many proxies and need higher OS and kernel network limits (socket buffers, open files, port range) |
 | `urnet-tools summary` | You want a single-pane fleet overview -- sources, health, URL cache status |
