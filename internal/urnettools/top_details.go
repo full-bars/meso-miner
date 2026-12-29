@@ -14,7 +14,7 @@ func (m *topModel) drawDetails(b *tui.Buffer) {
 	case "goroutines":
 		w, h = min(b.Width(), 100), min(b.Height(), 30)
 	case "now":
-		w, h = min(b.Width(), 78), min(b.Height(), 26)
+		w, h = min(b.Width(), 78), min(b.Height(), 32)
 	case "extender":
 		w, h = min(b.Width(), 82), min(b.Height(), 30)
 	case "internals":
@@ -94,14 +94,21 @@ func (m *topModel) drawNowPopup(content *tui.Buffer) {
 	prevLifetime := m.showLifetimeTraffic
 	prevHideBytes := m.hideNowBytes
 	prevUnique := m.uniqueClientRows
+	prevEncryption := m.showEncryption
 	defer func() {
 		m.showPeaks = prevPeaks
 		m.showFamilyRates = prevFamily
 		m.showLifetimeTraffic = prevLifetime
 		m.hideNowBytes = prevHideBytes
 		m.uniqueClientRows = prevUnique
+		m.showEncryption = prevEncryption
 	}()
 
+	encRows := 0
+	if m.snap != nil {
+		encRows = len(encryptionPopupLines(m.snap, content.Width(), m.theme.ASCII))
+	}
+	m.showEncryption = encRows > 0
 	m.hideNowBytes = false
 	m.showLifetimeTraffic = m.hasTraffic()
 	_, _, _, _, haveFamily := m.familyRates()
@@ -158,7 +165,10 @@ func (m *topModel) nowPopupRows(width int) int {
 		rows += m.uniqueClientRows
 	}
 	rows += 2 // sessions and pressure
-	rows++    // restart row, always reserved
+	if m.showEncryption {
+		rows += len(encryptionPopupLines(s, width, m.theme.ASCII))
+	}
+	rows++ // restart row, always reserved
 	if _, text, ok := s.whyRow(); ok {
 		rows += len(wrapText(text, width, 2, m.theme.ASCII))
 	}
