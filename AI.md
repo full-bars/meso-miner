@@ -161,8 +161,10 @@ The old hub dashboard no longer exists. For many machines, run `urnet-tools metr
 3. Look the log line up in [LOG_REFERENCE.md](LOG_REFERENCE.md).
 4. See [docs/Troubleshooting.md](docs/Troubleshooting.md).
 
-## Documentation index
+### Extender carrier stopped
+The provider binds a stopped carrier again by itself. Look for `ended and will be rebuilt` and then `is serving again` (`grep 🌉 ` in the logs). Act only if the lines repeat. See [Log Reference](LOG_REFERENCE.md).
 
+## Documentation index
 | Doc | Covers |
 |-----|--------|
 | [Installation](docs/Installation.md) | Install and post-install setup |
