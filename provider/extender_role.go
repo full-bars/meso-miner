@@ -597,7 +597,9 @@ func (r *extenderRole) hasConfiguredCarriers() bool {
 			return true
 		}
 	}
-	return false
+	// webrtc binds no port; when it is on the role waits for the direct
+	// slot's client even with every socket carrier turned off
+	return r.config.webRtc
 }
 
 func (r *extenderRole) run() {
