@@ -1576,6 +1576,7 @@ func pqeTotalCounts() connect.PQECounts {
 		c := m.PQECounts()
 		total.ActivePQE += c.ActivePQE
 		total.ActiveClas += c.ActiveClas
+		total.ActiveTLSOnly += c.ActiveTLSOnly
 		total.PQEHour += c.PQEHour
 		total.PQEDay += c.PQEDay
 		total.PQEWeek += c.PQEWeek
