@@ -223,7 +223,9 @@ func (m *topModel) probeCoverageTotals() probeCoverageTotals {
 	t.up, t.degraded, t.connecting, t.dead = p.Up, p.Degraded, p.Connecting, p.Dead
 	t.held = p.Held
 	directState, directStateKnown, directCellsKnown := m.directProxyCellState()
-	if directStateKnown {
+	if p.DirectState != "" {
+		// this provider already leaves direct out of its counts
+	} else if directStateKnown {
 		switch directState {
 		case connect.ProxyCellUp:
 			t.up = max(0, t.up-1)
