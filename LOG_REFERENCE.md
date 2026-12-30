@@ -1008,7 +1008,7 @@ While clients are held, the health report also says why, at most once in 5 minut
 ❤️ [health] Held by the client limit: 14 clients, why: 13 network checks, 1 reliability ('urnet-tools proxy doctor' lists them)
 ```
 
-The provider asks the platform why, once per held client in 5 minutes at most. `unknown` means no answer yet or no cause given. A platform that does not report checks adds no line.
+The provider asks the platform why, one request at a time. It asks about a held client again when its next check is due or after an hour, whichever comes first, and never within 5 minutes. `unknown` means no answer yet or no cause given. A platform that does not report checks adds no line.
 
 - The detail lines are capped at 50 entries in stdout (shows `... (+N more)` when truncated).
 - A complete, uncapped history is mirrored to `proxy_health.state` and `proxy_health.log` (default `~/.urnetwork`).
