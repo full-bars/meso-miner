@@ -5081,6 +5081,7 @@ func provide(opts docopt.Opts) {
 		proxyFile = os.Getenv("PROXY_FILE")
 	}
 	var allProxySettings []*connect.ProxySettings
+	var proxyAuthKeys map[string]string
 	if proxyFile != "" {
 		proxyFile = expandPath(proxyFile)
 		settings, err := readProxySettingsFromFile(proxyFile)
@@ -5093,13 +5094,14 @@ func provide(opts docopt.Opts) {
 		allProxySettings = settings
 		proxyState.Source = proxyFile
 	} else {
-		settings, err := loadProxySettings()
+		settings, authKeys, err := loadInternalProxies(nil)
 		if err != nil {
 			// The direct slot and the URL proxies still run. The saved list
 			// stays on disk as it is, for the operator to repair.
 			tlog("[proxy] Error: starting without the saved proxies: %v\n", err)
 		}
 		allProxySettings = settings
+		proxyAuthKeys = authKeys
 		proxyState.Source = ""
 	}
 
@@ -5317,7 +5319,7 @@ func provide(opts docopt.Opts) {
 
 	// Resolve IDs, register launched proxies, and persist the initial state
 	// snapshot before releasing the lock or starting the reloader/heartbeat.
-	if err := registerAndPersistStartupProxies(proxyState, launchSettings, proxySourceOf); err != nil {
+	if err := registerAndPersistStartupProxies(proxyState, launchSettings, proxySourceOf, proxyAuthKeys); err != nil {
 		tlog("[proxy] warning: could not write proxy.state: %v\n", err)
 	}
 	releaseProxyLock()
@@ -7530,14 +7532,12 @@ func internalServerSettings(proxyConfig *ProxyConfig, proxyAddress, authKey stri
 // list is unknown, never that it is empty: a caller that compares it with the
 // running proxies must skip, or it would stop every one of them.
 func loadProxySettings() ([]*connect.ProxySettings, error) {
-	settings, _, err := loadProxySettingsAndNullLogins()
+	settings, _, err := loadInternalProxies(nil)
 	return settings, err
 }
 
-// loadProxySettingsAndNullLogins also returns the servers whose auth key is
-// null (nullLoginAddresses). Their settings are the fallback: the login in the
-// entry itself, or none.
-func loadProxySettingsAndNullLogins() ([]*connect.ProxySettings, map[string]string, error) {
+// loadInternalProxies is resolveInternalProxies on the saved config.
+func loadInternalProxies(kept map[serverAuthRef]*connect.ProxySettings) ([]*connect.ProxySettings, map[string]string, error) {
 	proxyConfig, err := loadProxyConfig()
 	if err != nil {
 		return nil, nil, err
@@ -7547,21 +7547,8 @@ func loadProxySettingsAndNullLogins() ([]*connect.ProxySettings, map[string]stri
 		// warning here. Only the commands that would change the entry refuse.
 		tlog("[proxy] warning: %v\n", err)
 	}
-
-	var allProxySettings []*connect.ProxySettings
-	for proxyAddress, key := range proxyConfig.Servers {
-		settings := internalServerSettings(proxyConfig, proxyAddress, key)
-		if settings.Address == "" {
-			// The entry carries a credential in a shape no form accepts, so the
-			// parser rejected it. Report the rejection without the entry: it is
-			// the entry that holds the credential.
-			tlog("[proxy] config entry rejected: invalid_address (expected host:port, host:port:user:pass or user:pass@host:port)\n")
-			continue
-		}
-		allProxySettings = append(allProxySettings, settings)
-	}
-
-	return allProxySettings, nullLoginAddresses(proxyConfig), nil
+	settings, authKeys := resolveInternalProxies(proxyConfig, kept)
+	return settings, authKeys, nil
 }
 
 // readProxySettingsFromFile reads proxy settings directly from an external file
