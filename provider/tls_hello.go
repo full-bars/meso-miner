@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -75,7 +77,8 @@ func initTlsHelloForCommand() {
 	if stateErr != nil {
 		state = newControlState()
 	}
-	if err := replayPendingTlsHello(state); err != nil {
+	// a host with no state folder yet has no queue: nothing to warn about
+	if err := replayPendingTlsHello(state); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		tlog("⚠️ [control] tls_hello queued overrides could not be read: %s\n", err)
 	}
 	connect.SetTlsClientHelloChrome(resolveTlsHello(state))
@@ -85,6 +88,9 @@ func initTlsHelloForCommand() {
 		tlog("[control] failed to apply dns_servers: %s\n", err)
 	}
 	queueErr := replayPendingKey(state, "dns_backup")
+	if errors.Is(queueErr, fs.ErrNotExist) {
+		queueErr = nil
+	}
 	value := dnsBackupValue(state)
 	if stateErr != nil || queueErr != nil {
 		cause := ""
