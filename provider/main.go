@@ -1070,9 +1070,9 @@ func main() {
 	if proxy, _ := opts.Bool("proxy"); proxy {
 		if auth, _ := opts.Bool("auth"); auth {
 			if add, _ := opts.Bool("add"); add {
-				proxyAuthAdd(opts)
+				exitOnProxyError("proxy auth add", proxyAuthAdd(opts))
 			} else if remove, _ := opts.Bool("remove"); remove {
-				proxyAuthRemove(opts)
+				exitOnProxyError("proxy auth remove", proxyAuthRemove(opts))
 			}
 		} else if addSource, _ := opts.Bool("add-source"); addSource {
 			proxyAddSource(opts)
@@ -1083,11 +1083,11 @@ func main() {
 		} else if exclude, _ := opts.Bool("exclude"); exclude {
 			proxyExclude(opts)
 		} else if add, _ := opts.Bool("add"); add {
-			proxyAdd(opts)
+			exitOnProxyError("proxy add", proxyAdd(opts))
 		} else if removeDead, _ := opts.Bool("remove-dead"); removeDead {
 			proxyRemoveDead(opts)
 		} else if remove, _ := opts.Bool("remove"); remove {
-			proxyRemove(opts)
+			exitOnProxyError("proxy remove", proxyRemove(opts))
 		} else if refresh, _ := opts.Bool("refresh"); refresh {
 			proxyRefresh(opts)
 		} else if activity, _ := opts.Bool("activity"); activity {
@@ -1202,13 +1202,10 @@ func auth(opts docopt.Opts) {
 		os.Exit(1)
 	}
 
-	maxMemoryHumanReadable, err := opts.String("--max-memory")
-	var maxMemory connect.ByteCount
-	if err == nil {
-		maxMemory, err = connect.ParseByteCount(maxMemoryHumanReadable)
-		if err != nil {
-			panic(fmt.Errorf("Bad mem argument: %s", maxMemoryHumanReadable))
-		}
+	maxMemory, err := parseMaxMemoryOption(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	if 0 < maxMemory {
 		connect.ResizeMessagePoolsPerClass(maxMemory / 8)
@@ -1229,15 +1226,11 @@ func auth(opts docopt.Opts) {
 	if userAuth, err := opts.String("--user_auth"); err == nil {
 		// user_auth and password
 
-		var password string
-		if password, err = opts.String("--password"); err == nil && password == "" {
-			fmt.Print("Enter password: ")
-			passwordBytes, err := term.ReadPassword(int(syscall.Stdin))
-			if err != nil {
-				panic(err)
-			}
-			password = string(passwordBytes)
-			fmt.Printf("\n")
+		password, err := userAuthPassword(opts, func() ([]byte, error) {
+			return term.ReadPassword(int(syscall.Stdin))
+		})
+		if err != nil {
+			shmLogFatal(14, "%v", err)
 		}
 
 		// fmt.Printf("userAuth='%s'; password='%s'\n", userAuth, password)
@@ -3473,13 +3466,10 @@ func provide(opts docopt.Opts) {
 		os.Exit(1)
 	}
 
-	maxMemoryHumanReadable, err := opts.String("--max-memory")
-	var maxMemory connect.ByteCount
-	if err == nil {
-		maxMemory, err = connect.ParseByteCount(maxMemoryHumanReadable)
-		if err != nil {
-			panic(fmt.Errorf("Bad mem argument: %s", maxMemoryHumanReadable))
-		}
+	maxMemory, err := parseMaxMemoryOption(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	if 0 < maxMemory {
 		connect.ResizeMessagePoolsPerClass(maxMemory / 8)
@@ -5103,7 +5093,13 @@ func provide(opts docopt.Opts) {
 		allProxySettings = settings
 		proxyState.Source = proxyFile
 	} else {
-		allProxySettings = readProxySettings()
+		settings, err := loadProxySettings()
+		if err != nil {
+			// The direct slot and the URL proxies still run. The saved list
+			// stays on disk as it is, for the operator to repair.
+			tlog("[proxy] Error: starting without the saved proxies: %v\n", err)
+		}
+		allProxySettings = settings
 		proxyState.Source = ""
 	}
 
@@ -6880,12 +6876,53 @@ func RequireVersion() string {
 	return Version
 }
 
-func proxyAuthAdd(opts docopt.Opts) {
-	proxyConfig := readProxyConfig()
+// exitOnProxyError ends a proxy command whose change was not made. The message
+// goes to stderr and the exit status tells a script that nothing was saved.
+func exitOnProxyError(command string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", command, err)
+		os.Exit(1)
+	}
+}
 
-	key, _ := opts.String("key")
-	user, _ := opts.String("proxy_user")
-	password, _ := opts.String("proxy_password")
+// parseMaxMemoryOption returns --max-memory, or 0 when it is absent.
+func parseMaxMemoryOption(opts docopt.Opts) (connect.ByteCount, error) {
+	humanReadable, err := opts.String("--max-memory")
+	if err != nil {
+		return 0, nil
+	}
+	maxMemory, err := connect.ParseByteCount(humanReadable)
+	if err != nil {
+		return 0, fmt.Errorf("--max-memory=%s is not a memory size. Use a number with a unit, for example 512mib or 2gib", humanReadable)
+	}
+	return maxMemory, nil
+}
+
+// userAuthPassword returns --password, or asks for it when it is absent or
+// empty. docopt stores an absent option as nil, which String reports as an
+// error, so both cases must prompt.
+func userAuthPassword(opts docopt.Opts, readHidden func() ([]byte, error)) (string, error) {
+	if password, err := opts.String("--password"); err == nil && password != "" {
+		return password, nil
+	}
+	fmt.Print("Enter password: ")
+	password, err := readHidden()
+	fmt.Println()
+	if err != nil {
+		return "", fmt.Errorf("could not read the password: %w. Run the command in a terminal, or pass --password=<password>", err)
+	}
+	return string(password), nil
+}
+
+func proxyAuthAdd(opts docopt.Opts) error {
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return err
+	}
+
+	key, _ := opts.String("<key>")
+	user, _ := opts.String("<proxy_user>")
+	password, _ := opts.String("<proxy_password>")
 
 	if proxyConfig.Auths == nil {
 		proxyConfig.Auths = map[string]*ProxyAuth{}
@@ -6898,7 +6935,7 @@ func proxyAuthAdd(opts docopt.Opts) {
 			reader := bufio.NewReader(os.Stdin)
 			confirm, _ := reader.ReadString('\n')
 			if strings.ToLower(strings.TrimSpace(confirm)) != "y" {
-				return
+				return nil
 			}
 		}
 	}
@@ -6908,26 +6945,25 @@ func proxyAuthAdd(opts docopt.Opts) {
 		Password: password,
 	}
 
-	writeProxyConfig(proxyConfig)
+	return saveProxyConfig(proxyConfig)
 }
 
-func proxyAuthRemove(opts docopt.Opts) {
-	proxyConfig := readProxyConfig()
+func proxyAuthRemove(opts docopt.Opts) error {
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return err
+	}
 
 	if all, _ := opts.Bool("--all"); all {
 		clear(proxyConfig.Auths)
 	} else {
 
-		key, _ := opts.String("key")
-
-		if proxyConfig.Auths == nil {
-			proxyConfig.Auths = map[string]*ProxyAuth{}
-		}
+		key, _ := opts.String("<key>")
 
 		delete(proxyConfig.Auths, key)
 	}
 
-	writeProxyConfig(proxyConfig)
+	return saveProxyConfig(proxyConfig)
 }
 
 // expandPath expands leading ~/ or ~\ to the user's home directory.
@@ -6947,23 +6983,34 @@ func splitProxyAddKey(value string) (string, string) {
 	return "", value
 }
 
-func proxyAdd(opts docopt.Opts) {
+func proxyAdd(opts docopt.Opts) error {
 	// File-backed providers (Workflow A: --proxy_file=<X>) load their proxies
 	// from that external file on every reload; writes to the internal config
 	// are discarded. So additions must be appended to the source file itself
 	// (then reloaded), not the internal config. Delegate and return.
 	if state, err := readProxyState(); err == nil && state.Source != "" {
-		proxyAddFileBacked(state.Source, opts)
-		return
+		return proxyAddFileBacked(state.Source, opts)
 	}
 
-	proxyConfig := readProxyConfig()
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return err
+	}
+	if err := checkProxyAuths(proxyConfig); err != nil {
+		return err
+	}
 
-	allKeyAddress := proxyAddCollectAddresses(opts)
+	allKeyAddress, err := proxyAddCollectAddresses(opts)
+	if err != nil {
+		return err
+	}
 
 	if proxyConfig.Servers == nil {
 		proxyConfig.Servers = map[string]string{}
 	}
+
+	// Printed after the save, so a failed write never reads as a success.
+	var changes []string
 
 keyAddressLoop:
 	for _, keyAddress := range allKeyAddress {
@@ -6997,7 +7044,7 @@ keyAddressLoop:
 				reader := bufio.NewReader(os.Stdin)
 				confirm, _ := reader.ReadString('\n')
 				if strings.ToLower(strings.TrimSpace(confirm)) != "y" {
-					return
+					return nil
 				}
 			}
 		}
@@ -7006,26 +7053,32 @@ keyAddressLoop:
 		for _, existing := range stale {
 			delete(proxyConfig.Servers, existing)
 			if keepExisting {
-				fmt.Printf("removed stale duplicate entry for server %s\n", address)
+				changes = append(changes, fmt.Sprintf("removed stale duplicate entry for server %s", address))
 			} else {
-				fmt.Printf("rotated credentials for server %s\n", address)
+				changes = append(changes, fmt.Sprintf("rotated credentials for server %s", address))
 			}
 		}
 		if keepExisting {
 			continue keyAddressLoop
 		}
 
-		fmt.Printf(
-			"added server %s (%s/%s)\n",
+		changes = append(changes, fmt.Sprintf(
+			"added server %s (%s/%s)",
 			address,
 			obfuscateUser(user),
 			obfuscatePassword(password),
-		)
+		))
 
 		proxyConfig.Servers[proxyAddress] = key
 	}
 
-	writeProxyConfig(proxyConfig)
+	if err := saveProxyConfig(proxyConfig); err != nil {
+		return err
+	}
+	for _, change := range changes {
+		fmt.Println(change)
+	}
+	return nil
 }
 
 // planInternalAdd decides what adding proxyAddress (parsed as address/user/
@@ -7072,7 +7125,10 @@ func planInternalAdd(proxyConfig *ProxyConfig, proxyAddress, address, user, pass
 // arguments inline (a path positional or --proxy_file/--file whose contents
 // are read line-by-line). Shared by the internal-config add path and the
 // file-backed add path so both accept the same inputs.
-func proxyAddCollectAddresses(opts docopt.Opts) []string {
+//
+// Every file is read before the first URL source is stored, so an unreadable
+// file fails the command before it changes anything.
+func proxyAddCollectAddresses(opts docopt.Opts) ([]string, error) {
 	allKeyAddress := []string{}
 	if allKeyAddressAny, ok := opts["<key_address>"]; ok {
 		allKeyAddress = append(allKeyAddress, allKeyAddressAny.([]string)...)
@@ -7082,8 +7138,9 @@ func proxyAddCollectAddresses(opts docopt.Opts) []string {
 	if url == "" {
 		url, _ = opts.String("--URL")
 	}
+	var urls []string
 	if url != "" {
-		proxyAddSource(docopt.Opts{"<url>": url})
+		urls = append(urls, url)
 	}
 
 	proxyPath, _ := opts.String("--proxy_file")
@@ -7094,14 +7151,14 @@ func proxyAddCollectAddresses(opts docopt.Opts) []string {
 	var remainingKeyAddress []string
 	for _, item := range allKeyAddress {
 		if strings.HasPrefix(item, "http://") || strings.HasPrefix(item, "https://") {
-			proxyAddSource(docopt.Opts{"<url>": item})
+			urls = append(urls, item)
 			continue
 		}
 		candidate := expandPath(item)
 		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
 			b, err := os.ReadFile(candidate)
 			if err != nil {
-				panic(err)
+				return nil, fmt.Errorf("could not read the proxy file: %w", err)
 			}
 			for _, line := range strings.Split(string(b), "\n") {
 				line = strings.TrimSpace(line)
@@ -7119,7 +7176,7 @@ func proxyAddCollectAddresses(opts docopt.Opts) []string {
 		proxyPath = expandPath(proxyPath)
 		b, err := os.ReadFile(proxyPath)
 		if err != nil {
-			panic(err)
+			return nil, fmt.Errorf("could not read the proxy file: %w", err)
 		}
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
@@ -7129,7 +7186,11 @@ func proxyAddCollectAddresses(opts docopt.Opts) []string {
 		}
 	}
 
-	return allKeyAddress
+	for _, url := range urls {
+		proxyAddSource(docopt.Opts{"<url>": url})
+	}
+
+	return allKeyAddress, nil
 }
 
 // proxyAddFileBacked appends new proxy addresses to a Workflow A source file
@@ -7140,15 +7201,17 @@ func proxyAddCollectAddresses(opts docopt.Opts) []string {
 // the additions take effect without a restart. URL sources are still routed
 // to proxyAddSource — URL sources are additive and work alongside a file
 // source.
-func proxyAddFileBacked(sourcePath string, opts docopt.Opts) {
+func proxyAddFileBacked(sourcePath string, opts docopt.Opts) error {
 	release, err := acquireProxyLockWithRetry()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "proxy add: could not acquire proxy lock: %v\n", err)
-		return
+		return fmt.Errorf("could not acquire proxy lock: %w", err)
 	}
 	defer release()
 
-	allKeyAddress := proxyAddCollectAddresses(opts)
+	allKeyAddress, err := proxyAddCollectAddresses(opts)
+	if err != nil {
+		return err
+	}
 
 	// Keep an existing source's permissions when replacing it. New sources
 	// contain credentials and must not be made world-readable.
@@ -7158,8 +7221,7 @@ func proxyAddFileBacked(sourcePath string, opts docopt.Opts) {
 		perm = info.Mode().Perm()
 		owner, _ = sourceOwnerOf(info)
 	} else if !os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "proxy add: could not stat %s: %v\n", sourcePath, err)
-		return
+		return fmt.Errorf("could not stat %s: %w", sourcePath, err)
 	}
 
 	// Read existing file content, preserving comments/blank lines, and track
@@ -7182,11 +7244,11 @@ func proxyAddFileBacked(sourcePath string, opts docopt.Opts) {
 			}
 		}
 	} else if !os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "proxy add: could not read %s: %v\n", sourcePath, err)
-		return
+		return fmt.Errorf("could not read %s: %w", sourcePath, err)
 	}
 
-	added := 0
+	// Printed after the write, so a failed write never reads as a success.
+	var added []string
 	for _, keyAddress := range allKeyAddress {
 		// Strip a key@ prefix; the source file stores bare host:port:user:pass.
 		_, proxyAddress := splitProxyAddKey(keyAddress)
@@ -7206,21 +7268,22 @@ func proxyAddFileBacked(sourcePath string, opts docopt.Opts) {
 		existing[trimmed] = true
 		out = append(out, trimmed)
 		address, user, password := parseProxyAddress(trimmed)
-		fmt.Printf("added server %s (%s/%s)\n", address, obfuscateUser(user), obfuscatePassword(password))
-		added++
+		added = append(added, fmt.Sprintf("added server %s (%s/%s)", address, obfuscateUser(user), obfuscatePassword(password)))
 	}
 
-	if added == 0 {
+	if len(added) == 0 {
 		fmt.Println("no new proxies to add")
-		return
+		return nil
 	}
 
 	content := strings.Join(out, "\n") + "\n"
 	if err := atomicWriteFileOwned(sourcePath, []byte(content), perm, owner); err != nil {
-		fmt.Fprintf(os.Stderr, "proxy add: could not write %s: %v\n", sourcePath, err)
-		return
+		return fmt.Errorf("could not write %s: %w", sourcePath, err)
 	}
-	fmt.Printf("appended %d proxy(ies) to %s\n", added, sourcePath)
+	for _, line := range added {
+		fmt.Println(line)
+	}
+	fmt.Printf("appended %d proxy(ies) to %s\n", len(added), sourcePath)
 
 	// Apply immediately without restarting: file-backed reloads re-read the
 	// source file, so a reload trigger is all that's needed (paste does the
@@ -7231,15 +7294,18 @@ func proxyAddFileBacked(sourcePath string, opts docopt.Opts) {
 	} else if err := writeReloadTrigger(reloadPath); err != nil {
 		fmt.Fprintf(os.Stderr, "proxy refresh failed: %v\n", err)
 	}
+	return nil
 }
 
-func proxyRemove(opts docopt.Opts) {
+func proxyRemove(opts docopt.Opts) error {
 	if pattern, _ := opts.String("--match"); pattern != "" {
-		proxyRemoveMatch(pattern, opts)
-		return
+		return proxyRemoveMatch(pattern, opts)
 	}
 
-	proxyConfig := readProxyConfig()
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return err
+	}
 
 	if all, _ := opts.Bool("--all"); all {
 		defer triggerProxyReload()
@@ -7250,13 +7316,14 @@ func proxyRemove(opts docopt.Opts) {
 		stateLockRelease, stateLockErr := acquireProxyLockWithRetry()
 		if stateLockErr != nil {
 			tlog("[proxy] warning: could not acquire proxy lock for state reset: %v\n", stateLockErr)
-			fmt.Fprintf(os.Stderr, "could not acquire proxy lock: %v\n", stateLockErr)
-			return
+			return fmt.Errorf("could not acquire proxy lock: %w", stateLockErr)
 		}
 		defer stateLockRelease()
 
 		clear(proxyConfig.Servers)
-		writeProxyConfig(proxyConfig)
+		if err := saveProxyConfig(proxyConfig); err != nil {
+			return err
+		}
 
 		// Reset proxy.state so the next run starts ID assignment from 0.
 		// An unreadable proxy.state does not stop the URL cache reset, and it
@@ -7287,7 +7354,7 @@ func proxyRemove(opts docopt.Opts) {
 			tlog("[proxy] warning: could not read proxy_url.json: %v\n", err)
 			fmt.Fprintf(os.Stderr, "warning: could not read proxy_url.json: %v\n", err)
 		}
-		return
+		return nil
 	} else {
 
 		allKeyAddress := []string{}
@@ -7317,14 +7384,17 @@ func proxyRemove(opts docopt.Opts) {
 		}
 	}
 
-	writeProxyConfig(proxyConfig)
+	return saveProxyConfig(proxyConfig)
 }
 
-func proxyRemoveMatch(pattern string, opts docopt.Opts) {
+func proxyRemoveMatch(pattern string, opts docopt.Opts) error {
 	autoYes, _ := opts.Bool("--yes")
 	preview, _ := opts.Bool("--preview")
 
-	proxyConfig := readProxyConfig()
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return err
+	}
 
 	// state and urlState are optional: the provider may never have run,
 	// or there may be no URL sources. Missing stores just mean fewer
@@ -7348,7 +7418,7 @@ func proxyRemoveMatch(pattern string, opts docopt.Opts) {
 
 	if len(display) == 0 {
 		fmt.Printf("no proxies matched %q — nothing to do\n", pattern)
-		return
+		return nil
 	}
 
 	const sampleMax = 10
@@ -7363,22 +7433,22 @@ func proxyRemoveMatch(pattern string, opts docopt.Opts) {
 
 	if preview {
 		fmt.Println("=== PREVIEW (no changes will be made) ===")
-		return
+		return nil
 	}
 
 	if !autoYes && !confirm(fmt.Sprintf("Remove %d proxies and exclude %q from future URL fetches?", len(display), pattern)) {
 		fmt.Println("Aborted.")
-		return
+		return nil
 	}
 
 	removed, err := removeMatchingProxies(pattern)
 	if err != nil {
-		fmt.Printf("removal failed: %v\n", err)
-		return
+		return fmt.Errorf("removal failed: %w", err)
 	}
 
 	fmt.Printf("Removed %d proxies matching %q. Pattern excluded from future URL fetches.\n", removed, pattern)
 	fmt.Println("The running provider will apply the change via hot reload (no restart).")
+	return nil
 }
 
 // proxyExclude manages the URL-fetch exclude patterns:
@@ -7480,11 +7550,22 @@ func internalServerSettings(proxyConfig *ProxyConfig, proxyAddress, authKey stri
 	return proxySettings
 }
 
-func readProxySettings() []*connect.ProxySettings {
-	proxyConfig := readProxyConfig()
+// loadProxySettings returns the internal config's proxies. An error means the
+// list is unknown, never that it is empty: a caller that compares it with the
+// running proxies must skip, or it would stop every one of them.
+func loadProxySettings() ([]*connect.ProxySettings, error) {
+	proxyConfig, err := loadProxyConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkProxyAuths(proxyConfig); err != nil {
+		// One bad entry must not stop the healthy proxies, so this is a
+		// warning here. Only the commands that would change the entry refuse.
+		tlog("[proxy] warning: %v\n", err)
+	}
 
 	if proxyConfig.Servers == nil {
-		return nil
+		return nil, nil
 	}
 
 	var allProxySettings []*connect.ProxySettings
@@ -7500,7 +7581,7 @@ func readProxySettings() []*connect.ProxySettings {
 		allProxySettings = append(allProxySettings, settings)
 	}
 
-	return allProxySettings
+	return allProxySettings, nil
 }
 
 // readProxySettingsFromFile reads proxy settings directly from an external file
@@ -7532,11 +7613,24 @@ func readSHMLog(path string, n int) (string, error) {
 	return strings.Join(lines[len(lines)-n:], "\n") + "\n", nil
 }
 
+// ramLogReadFailure explains why the RAM log could not be read. Only a missing
+// file means that RAM logs may be off.
+func ramLogReadFailure(path string, err error) string {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Sprintf("no ramlogs found at %s. Is URNETWORK_RAMLOGS=1 set?", path)
+	case errors.Is(err, os.ErrPermission):
+		return fmt.Sprintf("could not read the RAM log: %v. Run the command as the user that runs the provider, or as root", err)
+	default:
+		return fmt.Sprintf("could not read the RAM log: %v", err)
+	}
+}
+
 func providerLogs(opts docopt.Opts) {
 	n, _ := opts.Int("-n")
 	out, err := readSHMLog(shmLogPath, n)
 	if err != nil {
-		shmLogFatal(40, "no ramlogs found at %s — is URNETWORK_RAMLOGS=1 set?", shmLogPath)
+		shmLogFatal(40, "%s", ramLogReadFailure(shmLogPath, err))
 	}
 	fmt.Print(out)
 
@@ -8829,48 +8923,73 @@ func classifyHealth(e ProxyEntry) string {
 	return "starting"
 }
 
-func readProxyConfig() *ProxyConfig {
+// loadProxyConfig reads the internal proxy config. Only a missing file is an
+// empty config. Any other failure is returned, because a caller that edits the
+// config would otherwise write an empty one over the operator's list.
+func loadProxyConfig() (*ProxyConfig, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		tlog("[proxy] Error: could not find user home directory: %v\n", err)
-		return &ProxyConfig{}
+		return nil, fmt.Errorf("could not find user home directory: %w", err)
 	}
-	urNetworkDir := filepath.Join(home, ".urnetwork")
-	proxyPath := filepath.Join(urNetworkDir, "proxy")
-
-	if _, err := os.Stat(proxyPath); errors.Is(err, os.ErrNotExist) {
-		return &ProxyConfig{}
-	}
+	proxyPath := filepath.Join(home, ".urnetwork", "proxy")
 
 	b, err := os.ReadFile(proxyPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return &ProxyConfig{}, nil
+	}
 	if err != nil {
-		tlog("[proxy] Error: could not read proxy config at %s: %v\n", proxyPath, err)
-		return &ProxyConfig{}
+		return nil, fmt.Errorf("could not read the proxy config: %w", err)
 	}
 
 	var proxyConfig ProxyConfig
-	err = json.Unmarshal(b, &proxyConfig)
-	if err != nil {
-		tlog("[proxy] Error: could not parse proxy config at %s: %v\n", proxyPath, err)
-		return &ProxyConfig{}
+	if err := json.Unmarshal(b, &proxyConfig); err != nil {
+		return nil, proxyConfigDecodeError(proxyPath, err)
 	}
-	return &proxyConfig
+	return &proxyConfig, nil
 }
 
-func writeProxyConfig(proxyConfig *ProxyConfig) {
-	if err := saveProxyConfig(proxyConfig); err != nil {
-		tlog("[proxy] Error: %v\n", err)
+// proxyConfigDecodeError names the damaged file and the position. It leaves the
+// decoder's own text out: that text can quote the file, which holds passwords.
+func proxyConfigDecodeError(proxyPath string, err error) error {
+	position := ""
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &syntaxErr) {
+		position = fmt.Sprintf(" near byte %d", syntaxErr.Offset)
+	} else if errors.As(err, &typeErr) {
+		position = fmt.Sprintf(" near byte %d", typeErr.Offset)
 	}
+	return fmt.Errorf("the proxy config %s is damaged%s. It was left unchanged. Repair the file or move it away, then try again", proxyPath, position)
 }
 
-// saveProxyConfig is writeProxyConfig for callers that must not go on when the
-// config was not written.
+// checkProxyAuths refuses an auth key stored without credentials (a JSON null).
+// Its proxies would be used without a login. The key is named only when it
+// cannot be a pasted user:password.
+func checkProxyAuths(proxyConfig *ProxyConfig) error {
+	keys := make([]string, 0, len(proxyConfig.Auths))
+	for key, auth := range proxyConfig.Auths {
+		if auth == nil {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	sort.Strings(keys)
+	name := "an auth key"
+	if !strings.Contains(keys[0], ":") {
+		name = fmt.Sprintf("the auth key %q", keys[0])
+	}
+	return fmt.Errorf("%s in the proxy config has no credentials. Set them with 'proxy auth add <key> <proxy_user> <proxy_password> -f', or delete the key with 'proxy auth remove <key>'", name)
+}
+
+// saveProxyConfig replaces the internal proxy config atomically and signals a
+// running provider. On an error the previous file is still in place.
 func saveProxyConfig(proxyConfig *ProxyConfig) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		// No HOME: nowhere to persist the proxy config. Log and skip, matching
-		// readProxyConfig's graceful handling (the old panic killed one-shot
-		// commands in bare environments; shakedown finding 2026-08-15).
+		// No HOME: nowhere to persist the proxy config. The old panic killed
+		// one-shot commands in bare environments (shakedown finding 2026-08-15).
 		return fmt.Errorf("could not find user home directory: %w", err)
 	}
 	urNetworkDir := filepath.Join(home, ".urnetwork")
