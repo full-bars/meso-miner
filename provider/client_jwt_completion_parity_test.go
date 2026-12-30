@@ -26,7 +26,7 @@ func TestJWTStoreUnreadablePathRefused(t *testing.T) {
 	if putErr == nil {
 		t.Fatal("expected failure")
 	}
-	if s.flushes != 0 || strings.Contains(out, "[jwt-store] write") {
+	if s.flushes != 0 || strings.Contains(out, "[identity] write") {
 		t.Fatalf("refused write counted as completed: flushes=%d log=%s", s.flushes, out)
 	}
 	matches, err := filepath.Glob(filepath.Join(dir, ".client_jwts-*.tmp"))

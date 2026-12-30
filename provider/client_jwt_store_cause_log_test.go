@@ -38,7 +38,7 @@ func TestJWTStoreWriteCauseLogIsRateLimitedPerReason(t *testing.T) {
 		putP1("jwt-z") // same reason as the 3 held back
 	})
 
-	if got := strings.Count(out, "[jwt-store] write"); got != 5 {
+	if got := strings.Count(out, "[identity] write"); got != 5 {
 		t.Fatalf("want 5 cause lines (add, first update, add p2, delete, update after interval), got %d:\n%s", got, out)
 	}
 	if !strings.Contains(out, "suppressed=3") {

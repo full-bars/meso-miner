@@ -1713,20 +1713,20 @@ These warnings are framed blocks. Each block has a `WARNING:` line, a summary an
 
 The provider does not stop. New and renewing slots wait for a new token. Slots with a valid client token keep running until that token expires. Run `urnetwork auth -f` to sign in again. Do not restart. Docker with `USER_AUTH` and `PASSWORD` signs in again by itself. The provider still exits with code 78 at start when nothing can run.
 
-## 🔑 Stored Identities (`[hot-restart]`, `[jwt-store]`, `[jwt-renew]`, `[proxy][identity]`)
+## 🔑 Stored Identities (`[identity]`, `[jwt-renew]`, `[proxy][identity]`)
 
 A provider keeps one client login per proxy in `~/.urnetwork/.client_jwts.json` so a restart reuses the same client id instead of minting a new one and losing that identity's history. These lines say what happened to those logins.
 
 | Message | Meaning |
 |---|---|
-| `[hot-restart] loaded N stored identities` | Once at start. `carrying forward` is how many will be reused. Entries for proxies that have not reconnected in 30 days are pruned and counted. |
+| `[identity] loaded N stored identities` | Once at start. `carrying forward` is how many will be reused. Entries for proxies that have not reconnected in 30 days are pruned and counted. |
 | `[jwt-renew] ... the platform refused the renewal` | The platform answered and said no, so the identity can be removed. The provider keeps the identity and tries again. With hot restart on, a restart reuses the saved login until it expires. A restart after that tries to renew it, and makes a new identity only if the platform refuses. |
-| `[hot-restart] no stored client identities found` | An empty store: every proxy mints a fresh identity on its first sign-in. Expected on a first start, a warning after a restart. |
-| `[hot-restart] <key>: stored client JWT expired, renewed identity <id>` | The saved login had aged out and was renewed under the same client id. The identity and its history survive. |
-| `[hot-restart] <key>: network_id mismatch ... minting fresh` | The saved login belongs to a different network (for example after switching accounts), so it is not reused. |
-| `[jwt-store] <write-or-skip> site=<site> op=<op> entries=<n> added=<n> updated=<n> removed=<n> unchanged=<n> bytes=<n> suppressed=<n>` | A store write or skipped unchanged rewrite, with the caller and change counts. Repeated causes are rate-limited; `suppressed` counts held-back lines. Tokens are not printed. |
-| `[jwt-store] corrupt ..., starting fresh` | The store file could not be read. A snapshot of the unreadable bytes is taken first (the `snapshot saved` line), then every proxy mints fresh. |
-| `[jwt-store] snapshot saved` / `snapshot ... failed` / `failed to prune old backup` | Pre-restart copies of the store. Failures are warnings only and do not stop the provider. At most 10 snapshots are kept. |
+| `[identity] no stored client identities found` | An empty store: every proxy mints a fresh identity on its first sign-in. Expected on a first start, a warning after a restart. |
+| `[identity] <key>: stored client JWT expired, renewed identity <id>` | The saved login had aged out and was renewed under the same client id. The identity and its history survive. |
+| `[identity] <key>: network_id mismatch ... minting fresh` | The saved login belongs to a different network (for example after switching accounts), so it is not reused. |
+| `[identity] <write-or-skip> site=<site> op=<op> entries=<n> added=<n> updated=<n> removed=<n> unchanged=<n> bytes=<n> suppressed=<n>` | A store write or skipped unchanged rewrite, with the caller and change counts. Repeated causes are rate-limited; `suppressed` counts held-back lines. Tokens are not printed. |
+| `[identity] corrupt ..., starting fresh` | The store file could not be read. A snapshot of the unreadable bytes is taken first (the `snapshot saved` line), then every proxy mints fresh. |
+| `[identity] snapshot saved` / `snapshot ... failed` / `failed to prune old backup` | Pre-restart copies of the store. Failures are warnings only and do not stop the provider. At most 10 snapshots are kept. |
 | `[identity] ... same-ID renewal reports missing client` | The platform cannot find this slot's client on the same network. The provider checks again after a delay. |
 | `[identity] progress: ...` | How many slots have been confirmed missing, how many received a stored replacement, and how many are waiting in line now. |
 | `[identity] ... replacement deferred` | The slot keeps its saved login and waits in line or for a refusal hold. The reason can be a hold, a shared create turn, a changed owner, the attempt budget or a storage error. The provider retries automatically. |
