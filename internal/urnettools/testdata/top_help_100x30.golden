@@ -10,7 +10,7 @@
 ││ r                show or hide the mirrored Traffic transfer chart                             │ │
 ╰│ u                switch units between GiB (binary) and GB (decimal)                           │ │
 ╭│ m                menu: theme, graph style, heatmap style, view (health/IPv6/linked/coverage)  │ │
-││ K                mouse mode, or keyboard mode to select text                                  │ │
+││ K                mouse mode, or keyboard mode to select text                                  │3│
 ││ c                copy the screen to the clipboard                                             │1│
 ││ S                start a UDP and IPv6 capability scan on the selected provider                │ │
 ││ o                show all providers      g  list where goroutines are parked                  │ │
