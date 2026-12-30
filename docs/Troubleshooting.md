@@ -273,7 +273,7 @@ Check the self-heal state with `urnet-tools self-heal status`.
 
 | What you see | How to confirm | Fix |
 | :--- | :--- | :--- |
-| Proxies are marked `NEVER UP` or `DROPPED` | `urnet-tools proxy health` (read only) | Fix or replace the failing proxies. To drop them, run `urnet-tools proxy remove-dead`. |
+| Proxies are marked `DEAD` or `DROPPED` | `urnet-tools proxy health` (read only) | Fix or replace the failing proxies. To drop them, run `urnet-tools proxy remove-dead`. |
 | No traffic flows | `urnet-tools proxy traffic` (read only) | See the [proxy problems table](https://github.com/full-bars/meso-miner/wiki/Advanced-Guide#-troubleshooting) and the [log reference](https://github.com/full-bars/meso-miner/blob/main/LOG_REFERENCE.md) for `[proxy]` lines. |
 | `proxy refresh` exits with 52 | The provider has run for less than 8 hours. | Wait, or run `urnet-tools proxy refresh --force`. |
 | `[proxy][udp] ... tcp only, no udp` | The line names the cause and when the proxy is checked again. | The proxy still serves TCP. If one proxy repeats the line for hours, ask the proxy seller for SOCKS5 UDP ASSOCIATE support, or replace it. |
