@@ -620,6 +620,12 @@ services:
 
 The start scripts (`start_stable.sh`, `start_nightly.sh`, `start_jwt.sh` and the provider loop of the Pelican egg) treat exit 75 as a planned restart: they wait 5 seconds, restart the provider and leave the JWT alone. Before it exits, the watchdog proves that `~/.urnetwork` can be written and read back. If it cannot, the watchdog logs `persist-failed` and does not restart, because a self-exit without its throttle record could loop. Keep `~/.urnetwork` on a persistent volume so the restart ceiling survives a restart. On runtimes that do not create `/.dockerenv` (Podman, Kubernetes) also set `URNETWORK_CONTAINER=1`.
 
+## Crash Loops and the Restart Policy
+
+The start script counts provider runs that end in a crash. A run that lasts long enough counts as healthy, and it resets the count. After three crashes in a row, the container exits with code 1. It keeps the login in `~/.urnetwork`. Docker starts the container again only when a restart policy is set, so keep `restart: unless-stopped` (or `--restart=unless-stopped`) on every container.
+
+Exit 78 is different. It means the account token is expired or the saved login cannot run. Only exit 78 clears the saved token. A crash never clears it.
+
 ## IPv6
 
 By default, Docker bridges only provide IPv4, so a container runs IPv4-only unless you use host networking, enable IPv6 on the default bridge, or attach a user-defined IPv6 network. That applies to any provider container, whether or not the extender role is enabled.

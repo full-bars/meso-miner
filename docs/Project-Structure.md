@@ -67,6 +67,8 @@ Test files sit beside the code they test (`*_test.go`). A check that fails once 
 - `api/`: platform API definitions.
 - `extender/`: extender transport.
 - `extenderrole/`, `gossip/`: extender serving core and its feed layer (see [Extender](https://github.com/full-bars/meso-miner/wiki/Extender)).
+- `portmap/`: router port mapping for the extender ports (PCP, NAT-PMP and UPnP). See [Extender](Extender#router-port-mapping).
+- `sctp/`: vendored Pion SCTP stack used by the WebRTC carrier. `sctp/URNETWORK.md` describes the changes from upstream.
 - `fingerprint/`: ClientHello capture and diff tooling.
 - `blocker/`: tool that builds the default block lists. `blocker/sign` signs a network update payload. `security/`: source list URLs for the IP blocklist. [Blocklist Sync](https://github.com/full-bars/meso-miner/wiki/Blocklist-Sync) explains how the tables stay current.
 - `hotkeywallet/`, `durablesys/`, `durablevolume/`: Bittensor wallet storage, claim tools and fleet storage durable-disk support. `durablevolume` also exposes `CheckOwnerLocalPreparation`, a read-only owner-local plan preflight check used before applying fleet storage.

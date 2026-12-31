@@ -4,7 +4,7 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 
 **Fork Based On**: urnetwork/connect v3.23  
 **Repository**: github.com/full-bars/meso-miner  
-**Latest published release**: v2026.12.21-1130309520-meso (see [release notes](releases/v2026.12.21-1130309520-meso.md))
+**Latest published release**: v2026.12.23-1132313380-meso (see [release notes](releases/v2026.12.23-1132313380-meso.md))
 
 ## Proxy doctor held-proxy tests (2026-12-30)
 
