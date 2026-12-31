@@ -403,6 +403,10 @@ func startControlSocketHooked(ctx context.Context, state *controlState, hold fun
 		return nil, err
 	}
 	b.hold, b.afterBind = hold, afterBind
+	return b.startSupervision(ctx), nil
+}
+
+func (b *controlSocketBinder) startSupervision(ctx context.Context) func() {
 	go b.supervise(ctx)
 
 	// cleanup is idempotent: the hotswap commit point quiesces this socket
@@ -418,7 +422,7 @@ func startControlSocketHooked(ctx context.Context, state *controlState, hold fun
 			}
 		})
 	}
-	return cleanup, nil
+	return cleanup
 }
 
 // removeStaleSocket removes path if nothing is actually listening on it —
@@ -570,6 +574,8 @@ var liveEffectKeys = map[string]bool{
 	"tls_hello":                   true,
 	"dns_servers":                 true,
 	"dns_backup":                  true,
+	"connection_region":           true,
+	"connection_recovery":         true,
 	"ip_version":                  true,
 	"h1_plus":                     true,
 	"baseline":                    true,
@@ -635,6 +641,17 @@ func validateControlValue(key, value string) error {
 	case "dns_backup":
 		if valLower != "on" && valLower != "off" {
 			return fmt.Errorf("dns_backup: must be on or off (got %q)", value)
+		}
+	case "connection_recovery":
+		if valLower != "on" && valLower != "off" {
+			return fmt.Errorf("connection_recovery: must be on or off (got %q)", value)
+		}
+	case "connection_region":
+		if strings.TrimSpace(value) == "" {
+			return errors.New("connection_region: specify a country or off")
+		}
+		if _, err := connect.ParseIngressCountryCode(value); err != nil {
+			return err
 		}
 	case "tls_hello":
 		if _, ok := canonicalTlsHelloValue(value); !ok {
@@ -816,9 +833,13 @@ var liveDefaults = map[string]string{
 	// key did.
 	"proxy_target_family": proxyTargetFamilyDefault,
 	// Clearing the DNS keys names no server and turns the backups on.
-	"dns_servers":      "off",
-	"dns_backup":       "on",
-	"proxy_ipv6_probe": "on",
+	"dns_servers": "off",
+	"dns_backup":  "on",
+	// Clearing connection_region picks no country.
+	"connection_region": "off",
+	// Clearing connection_recovery withdraws the permission.
+	"connection_recovery": "off",
+	"proxy_ipv6_probe":    "on",
 	// Clearing h1_plus restores the default: H1+ upgrades allowed.
 	"p2p_source_binding":     connect.P2PSourceBindingDefault,
 	"p2p_forged_source_drop": "on",
@@ -1090,6 +1111,17 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		if req.Key == "" {
 			return controlResponse{OK: false, Error: "key is required"}
 		}
+		// A tool must not read a preflight snapshot or a tentative off
+		// that a failed persist will roll back.
+		if req.Key == connectionRegionKey {
+			state.beginMutation()
+			defer state.endMutation()
+			if state.handoff {
+				return controlResponse{Error: "takeover in progress"}
+			}
+			state.txMu.Lock()
+			defer state.txMu.Unlock()
+		}
 		value, found := state.get(req.Key)
 		if !controlKeys[req.Key] {
 			return controlResponse{OK: false, Error: fmt.Sprintf("unknown control key %q", req.Key)}
@@ -1136,6 +1168,9 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		// queued op.
 		state.beginMutation()
 		defer state.endMutation()
+		if state.handoff {
+			return controlResponse{Error: "takeover in progress, retry on the new provider"}
+		}
 		// Drain the queued backlog under the queue lock before this write, and
 		// keep the lock through the persist: a queued value is then always
 		// older than the value this command acknowledges. The drain's live
@@ -1253,6 +1288,9 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 		}
 		state.beginMutation()
 		defer state.endMutation()
+		if state.handoff {
+			return controlResponse{Error: "takeover in progress, retry on the new provider"}
+		}
 		// Same drain as "set": the queued backlog lands under this lock before
 		// the clear, so a queued value cannot be replayed over it on the next
 		// start.
@@ -1380,6 +1418,9 @@ func handleControlRequest(state *controlState, req controlRequest) (response con
 			// the mutation mark holds it against a listen-time merge.
 			state.beginMutation()
 			defer state.endMutation()
+			if state.handoff {
+				return controlResponse{Error: "takeover in progress, retry on the new provider"}
+			}
 			// Same drain as "set": the audit switch is a mutation, and a queued
 			// value it does not drain would be replayed over it on the next
 			// start.
@@ -1813,6 +1854,10 @@ var applyLiveSideEffect = func(key, value string) error {
 		tlog("⚙️ [control] applied h3_datagram=%s (was %s)\n", value, onOff(previous))
 	case "dns_servers":
 		return applyDnsServers(value)
+	case "connection_region":
+		applyConnectionRegion(value)
+	case "connection_recovery":
+		applyConnectionRecovery(value)
 	case "dns_backup":
 		enabled := dnsBackupEnabledValue(value)
 		previous := connect.SetDohBackupEnabled(enabled)
@@ -2106,6 +2151,12 @@ func startDefaultMetrics(state *controlState, hotSwapCandidate bool) {
 }
 
 func applyPersistedRuntimeTuning(state *controlState) {
+	applyStartupSettings(state, false)
+}
+
+// applyStartupSettings is the replay. shared is true in a hot swap candidate,
+// which does not own the connection settings yet.
+func applyStartupSettings(state *controlState, shared bool) {
 	// first, so the settings below log at the chosen level
 	if err := applyLiveSideEffect("log_level", resolveLogLevel(state)); err != nil {
 		tlog("[control] failed to apply log_level: %s\n", err)
@@ -2201,6 +2252,7 @@ func applyPersistedRuntimeTuning(state *controlState) {
 	if err := applyLiveSideEffect("dns_backup", dnsBackupValue(state)); err != nil {
 		tlog("[control] failed to apply dns_backup: %s\n", err)
 	}
+	applyConnectionPolicy(state, shared)
 	// smart_dialer is restart-required (it is not in liveEffectKeys), so this
 	// startup replay is the only thing that hands the persisted value to the
 	// dialer. A `set` on a running provider persists and reports needs_restart;
