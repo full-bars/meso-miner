@@ -87,6 +87,8 @@ func initTlsHelloForCommand() {
 	if err := applyDnsServers(dnsServersValue(state)); err != nil {
 		tlog("[control] failed to apply dns_servers: %s\n", err)
 	}
+	// not from state: an unreadable region must not count as off
+	applyConnectionRegion(storedConnectionRegion(mustStateDir()))
 	queueErr := replayPendingKey(state, "dns_backup")
 	if errors.Is(queueErr, fs.ErrNotExist) {
 		queueErr = nil
@@ -125,12 +127,16 @@ func replayPendingTlsHello(state *controlState) error {
 // middle of the plan is returned so a caller can warn that the setting fell
 // back to its default.
 func replayPendingKey(state *controlState, key string) error {
-	if state == nil {
-		return nil
-	}
 	dir, err := controlStateDir()
 	if err != nil {
 		return err
+	}
+	return replayPendingKeyFrom(state, key, dir)
+}
+
+func replayPendingKeyFrom(state *controlState, key string, dir string) error {
+	if state == nil {
+		return nil
 	}
 	plan := planControlOverlay(dir, state.claimReceipts())
 	snap := state.snapshotValues()
