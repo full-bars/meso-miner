@@ -1,4 +1,40 @@
 ## [Unreleased]
+### Extender
+
+- **Every byte the extender moves is counted.** Gossip, the directory feed, probes, the visitor site, name lookups and handshakes now count too. `urnet-tools extender status` and `top` show relayed, extender services and total. The metrics are `urnet_extender_service_bytes_total` and `urnet_extender_all_bytes_total`.
+- **The provider logs extender traffic every 15 minutes.** The line `[extender] traffic` shows the bytes moved in that period. These figures are not billable.
+- **WebRTC carrier, on by default.** A host with no public inbound address can serve through hole punching. Turn it off with `URNETWORK_EXTENDER_WEBRTC=off`. One extender answers at most 64 sessions at once, and 8 from one source.
+- **Carrier switches.** `urnet-tools set extender-tcp443`, `extender-udp443`, `extender-udp4053` and `extender-udp53` turn one carrier on or off. The `URNETWORK_EXTENDER_*` variables set the startup values. All are on by default.
+- **Private extenders.** `urnet-tools extender secrets set` admits only clients that hold a shared secret. `urnet-tools extender private set <address>` points the direct slot at that extender.
+- **A carrier that stops comes back by itself.** The log names the carrier and says when it serves again. A lost DNS port is named on its own. The DNS port race waits 1 second before the second port.
+- **Carrier losses and recoveries** are summarized at most once every 5 minutes.
+- **Router port mapping** (PCP, NAT-PMP or UPnP) asks the router to forward TCP 443, UDP 443 and UDP 4053. It is on by default. Turn it off with `URNETWORK_PORT_MAPPING=0` or `--no-port-mapping`.
+- **Saved UDP 53 setting beats the environment.** A saved `extender-udp53 on` opens UDP 53 even when `URNETWORK_EXTENDER_DNS53=off` is set.
+
+### Speed test, DNS and HTTP
+
+- **The apps' speed test is answered by the provider.** The test addresses (198.18.0.0/15 and 2001:2::/48, TCP) are answered from memory and never dialed. Speed test bytes are not counted as internet traffic.
+- **Default DoH resolvers are checked against the system roots.** Every DoH lookup was refused before, so names went over plain DNS. The Docker image ships the CA certificates.
+- **Backup DoH servers** are on by default. `urnet-tools set dns-backup off` turns them off. Default DoH servers are Cloudflare, Quad9 unfiltered and DNS.SB.
+- **A DoH redirect stays on the same server.** A redirect to another host, port or plain HTTP fails that server.
+- **Plain HTTP stays on the proxy.** An API request does not leave the host past a SOCKS proxy, and an `https://` request that redirects to `http://` is refused.
+
+### Identity and token
+
+- **A repeated missing-client answer goes to the confirmation check.** A sibling client bearer does not prove that a client is gone.
+- **The provider parks a slot on an expired account token.** It no longer exits. Sign in again with `urnetwork auth -f`.
+- **A saved login is checked before reuse.** A login for another network or a non-matching client is not reused.
+
+### Fixed
+
+- **A panic no longer ends the provider.** A panic in a control command, a slot UDP loop or the sign-in renewal watcher is logged with its stack. A panic in a proxy probe keeps the last verdict.
+- **A panic during an identity replacement releases its locks.** Later replacements and hot restarts no longer wait forever.
+- **A closed session frees its capacity slot.** A session that left the map could be refused at the limit while a slot was free.
+- **A verified visit is no longer counted as TLS only** after a restart that races a session epoch promotion.
+- **The Tailscale `/metrics` check reads the answer.** A served `/metrics` on the Tailscale port is not reported as a failure.
+- **Docker login panics** are logged as `PANIC: [redacted]`.
+- **Uninstall removes the command links and PATH block** that the installer added.
+
 ### Held clients
 
 - **`urnet-tools proxy doctor` tests held proxies.** It tests held proxies (held by a cap or by the client limit) through the proxy itself: TCP connect, SOCKS5 handshake and auth, DNS through the proxy, and three small HTTP GETs with timing, about 3 KB per tested proxy. The report says which step failed and how many were tested. 20 or fewer held proxies are all tested; more are sampled at random across sources (10 percent, at least 20 and at most 50) and `--test-all` tests every one. `--dry-run` skips the tests; `--json` carries them in `held_tests`.
