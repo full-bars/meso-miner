@@ -6,6 +6,16 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Repository**: github.com/full-bars/meso-miner  
 **Latest published release**: v2026.12.23-1132313380-meso (see [release notes](releases/v2026.12.23-1132313380-meso.md))
 
+## Every byte the extender moves is counted (2026-12-31)
+
+- `extender/extender_byte_count.go` counts bytes per service and carrier while they move, on client connections and on the connections the extender opens itself (`outbound`). The relay and carrier counters keep their meaning. Keep the two apart in a sync.
+- A tcp connection starts as `other` and moves to its service when the header is read. On the udp carriers the socket is counted, a stream gives its payload to its service, and the rest is `other`. The socket wrapper must keep the batch read and out-of-band methods, or quic-go bypasses the count.
+- `ConnectSettings.ConnWrapper` (`net.go`) wraps every connection the settings dial. The gossip role uses it to count the peers it dials (`provider/extender_discovery.go`).
+- `provider/extender_service_bytes.go` exports `urnet_extender_service_bytes_total` and `urnet_extender_all_bytes_total`. `extender_bytes_tally.json` keeps the lifetime figures in `services`.
+- No billable figure is derived from these bytes. The network credits contracts, which the extender cannot see.
+
+---
+
 ## Proxy doctor held-proxy tests (2026-12-30)
 
 - `urnet-tools proxy doctor` tests held proxies (held by a cap or by the client limit) through the proxy itself: TCP connect, SOCKS5 handshake and auth, DNS through the proxy, and three small HTTP GETs with timing, about 3 KB per tested proxy. 20 or fewer held proxies are all tested; more are sampled at random across sources (10 percent, at least 20 and at most 50), and `--test-all` tests every held proxy. The report says which step failed and how many were tested (new files `internal/urnettools/proxy_doctor_probe.go` and `proxy_doctor_probe_test.go`).
