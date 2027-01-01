@@ -374,6 +374,12 @@
 - **A FreeBSD update uses a service restart instead of a zero downtime hot swap.** The provider runs under daemon(8), which owns the pidfile and the log redirection and does not track the successor, so the update declines the handoff.
 - **The Windows autostart task has no time limit, does not stop on battery and restarts after a failure.** When autostart is turned on, the task is exported, given these settings and imported again. If the XML cannot be read in a known encoding or its command would change, the task that was created stays as it was. Turn autostart on again to update an existing task.
 
+### Late fixes
+
+- Settle accepted acknowledgements before closing a send sequence.
+- Keep a usable UDP socket open when a retried packet fails.
+- Return an error, not nothing, for a request whose deadline has just passed.
+
 ## [v2026.12.23-1132313380-meso] - 2026-12-23
 
 - The provider checks contract deadlines against measured platform time. Queue age still uses elapsed local time.
