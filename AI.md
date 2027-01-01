@@ -86,9 +86,15 @@ urnet-tools proxy health           # up, degraded and dead proxies
 urnet-tools proxy traffic          # live bandwidth per proxy
 urnet-tools proxy trim <N>         # hold at N proxies, shed the worst first
 urnet-tools proxy remove-dead      # interactive cleanup
+urnet-tools proxy doctor           # say why proxies are missing or earn nothing
+urnet-tools diag [--share]         # capture evidence for support; --share writes a redacted copy
 
 # Settings
 urnet-tools set [<key> [<value>|off]]   # show or change a runtime setting
+urnet-tools set platform-auth default|on|off          # check of the platform's servers; on refuses a failed check (default: warn only)
+urnet-tools set connection-region cn|ir|kz|ru|off     # censored networks: look up platform names over DoH only (default off)
+urnet-tools set connection-recovery on|off            # allow sign-in and API requests through an extender relay (default off)
+urnet-tools set dns-servers <list>|off                # your own DoH urls or plain DNS addresses
 urnet-tools set extender-camouflage on|off            # camouflage on the extender's TCP carrier (default on)
 urnet-tools set log-level quiet|normal                # quiet hides request lines (default normal). We do not recommend quiet while you troubleshoot
 urnet-tools set identity-self-heal on|off             # replace removed clients (default on)
@@ -130,6 +136,7 @@ Full reference: [docs/Configuration.md](docs/Configuration.md).
 | `URNETWORK_EXTENDER_WEBRTC` | `off` = do not serve or dial the extender's webrtc carrier (on by default). See [Extender](docs/Extender.md#webrtc-carrier) |
 | `URNETWORK_FLEET_AUTO_SIGN` | `0` = never sign a Top 200 fleet binding (same as `--no-fleet-auto-sign`). See [Head Tier](docs/Bittensor-Head-Tier.md#top-200-from-the-app). Commands: `provider fleet leave`, `provider fleet reset` |
 | `URNETWORK_HOT_RESTART` | Reuse the client login across restarts. On by default; `0` turns it off |
+| `URNETWORK_PLATFORM_AUTH` | Startup default for `platform-auth`: `default`, `on` or `off` |
 
 ## Monitoring
 
@@ -165,6 +172,12 @@ The old hub dashboard no longer exists. For many machines, run `urnet-tools metr
 ### Extender carrier stopped
 The provider binds a stopped carrier again by itself. Look for `ended and will be rebuilt` and then `is serving again` (`grep 🌉 ` in the logs). Act only if the lines repeat. See [Log Reference](LOG_REFERENCE.md).
 
+### Provider cannot reach the platform on a censored network
+`urnet-tools status` says what failed and which settings to try. Read [Troubleshooting](docs/Troubleshooting.md) before you turn on `connection-region` or `connection-recovery`. Each has a privacy cost, and `connection-region` has no plain DNS fallback.
+
+### `platform-auth: ... FAILED` in status
+With the default setting nothing is refused. With `on`, run `urnet-tools set platform-auth default` to accept connections again, and check the host clock.
+
 ## Documentation index
 | Doc | Covers |
 |-----|--------|
@@ -175,6 +188,9 @@ The provider binds a stopped carrier again by itself. Look for `ended and will b
 | [Proxy URL Sources](docs/Proxy-URL-Sources.md) | Live proxy feeds |
 | [Performance Tuning](docs/High-Volume-Performance-Tuning.md) | Profiles and the optimizer |
 | [Monitoring](docs/Monitoring.md) | Prometheus and Grafana |
+| [Extender](docs/Extender.md) | Extender role, carriers, private extenders |
+| [Diagnostics](docs/Diagnostics.md) | `urnet-tools diag` captures and safe sharing |
+| [Platform check](PLATFORM-AUTH.md) | How the platform server check works |
 | [Troubleshooting](docs/Troubleshooting.md) | Errors and resource problems |
 | [Bittensor Operations](docs/Bittensor-Operations.md) | Subnet 25 tools |
 | [Project Structure](PROJECT_STRUCTURE.md) | Directory layout |

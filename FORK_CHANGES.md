@@ -6,6 +6,29 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 **Repository**: github.com/full-bars/meso-miner  
 **Latest published release**: v2026.12.23-1132313380-meso (see [release notes](releases/v2026.12.23-1132313380-meso.md))
 
+## Platform post-quantum server check (2026-12-31)
+
+- Connections to the platform's api and connect hosts under `bringyour.com` and `ur.network` ask for a proof signed by a server key that the pinned ML-DSA-87 roots certified, bound to the TLS exporter (`platform_auth*.go`, `protocol/platform_auth.go`). It is added beside the WebPKI check.
+- The provider setting `platform_auth` is `default` (log only), `on` (refuse) or `off` (`provider/platform_auth.go`). `default` stays log only even when a later release string enables refusal in the library.
+- Keep the protocol format and the golden vectors compatible in a sync. The key-history and extender-directory signature checks are not in this tree. See `PLATFORM-AUTH.md`.
+
+---
+
+## Connection region, relay recovery and request retries (2026-12-31)
+
+- `connection_region` (`cn`, `ir`, `kz`, `ru`, off by default) looks up the platform's names over DoH only, with no plain DNS fallback (`provider/connection_region.go`). An unreadable value never reads as off.
+- `connection_recovery` (off by default) lets sign-in and API requests use an extender relay when the direct connection fails (`provider/connection_recovery.go`). Platform transports, proxy slots and the extender activation never use it.
+- Every retry of an API request reads its own copy of the body, and a DoH lookup leaves the cache lifetime when it ends.
+
+---
+
+## Root runs its own copy of urnet-tools (2026-12-31)
+
+- `/usr/local/bin/urnet-tools`, `urtop` and `urlogs` are launchers. Root runs `/usr/local/libexec/urnetwork/urnet-tools`, and the account runs the copy in its install directory (`internal/urnettools/root_tool_unix.go`).
+- A root update writes the account's files with the account's rights. See `docs/root-safety.md`.
+
+---
+
 ## Every byte the extender moves is counted (2026-12-31)
 
 - `extender/extender_byte_count.go` counts bytes per service and carrier while they move, on client connections and on the connections the extender opens itself (`outbound`). The relay and carrier counters keep their meaning. Keep the two apart in a sync.
@@ -65,6 +88,13 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 - A window update repeats the latest ack with the tag cleared; only a tagged selective ack starts the hold, so a repeated ack cannot extend it.
 - The limit is at least one byte, so a peer that advertises zero cannot block an empty queue under retained-byte accounting.
 - Growth is held by a memory target below 64 MiB, which is what the Configuration row now says.
+
+---
+
+## Recovery of removed clients (2026-12-27)
+
+- A running slot recovers a client removed on the platform without a restart (`provider/identity_recovery.go`). It renews the same ID first, asks twice before it replaces a saved login, and paces replacements across restarts.
+- `identity-self-heal off` disables replacement. Keep any doubt on the side of the saved login in a sync.
 
 ---
 
@@ -183,6 +213,14 @@ This document tracks all modifications made to the upstream URNetwork v3.23 code
 - At start, the provider removes `extender_directory.json.<digits>.tmp` files that are at least one hour old and have no writer lock.
 
 **How to Identify in New Upstream**: search for `dropExpiredRetained`, `flowQueue` and `sweepExtenderDirectoryOrphans`.
+
+---
+
+## Linux system service, diagnostics history and flow limits (2026-12-15)
+
+- The Linux installer can set up a system service that runs as the user and binds TCP 443 with `CAP_NET_BIND_SERVICE`. Root path units let that user start, stop, restart, update and uninstall without `sudo`.
+- The provider keeps 24 hours of vitals in append-only segment files (`provider/vitals.go`). `urnet-tools diag` is light by default, `--profile` takes the deep capture and `--share` writes a redacted archive. See `docs/Diagnostics.md`.
+- The per-source TCP and UDP flow limit is enforced when a new flow is admitted (`ip.go`). The least recently used flow of that source is retired.
 
 ---
 
