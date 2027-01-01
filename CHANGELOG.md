@@ -1,4 +1,6 @@
 ## [Unreleased]
+
+## [v2027.1.1-1140211060-meso] - 2027-01-01
 ### Provider traffic
 
 - **A stalled client no longer breaks a download.** When the send queue of a client refused a TCP packet for the whole 30 second write timeout, for example on a slow or interrupted connection, the provider dropped it and the download on that connection stopped for good. The provider now sends that packet again until the send queue takes it or the connection ends. A connection that the provider closes for being idle no longer sends a reset.
