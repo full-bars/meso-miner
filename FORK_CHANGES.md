@@ -5223,4 +5223,3 @@ The `proxy add` parser accepts passwords that contain an `@` sign. Backend failu
 - UDP and ICMP returns, and `RemoteUserNatProvider.Receive`, make one attempt.
 
 **Sync notes**: upstream has its own retry (`retryReturnSend`, provider return queues) and TCP return recovery (`ip_tcp_return_recovery.go`). Take theirs when it is ported. Do not pass the flow context to `SendWithTimeout` as `Ctx`: here a canceled send cancels the whole send sequence.
-
