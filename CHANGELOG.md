@@ -10,6 +10,12 @@
 - **With `platform_auth on`, checked hosts do not use the alt routes**, because those routes cannot run the server check.
 - **Route counts.** `/metrics` adds `urnet_api_route_requests_total`, `urnet_api_route_payload_bytes_total` and `urnet_api_route_latency_seconds`, by route and by direct or proxy. The health log adds a `[health][api]` line, and `urnet-tools status` lists the routes and names the fastest.
 
+### DNS lookups
+
+- **Only a real answer is an answer.** A DNS over HTTPS server that sends a sign-in page, a cut message or an answer to another question now counts as failed, and the other servers are asked. A truncated answer without a record no longer says that a name has no address. When every server sends such an answer, a platform name that has the plain DNS fallback (no connection region set, no proxy) can now be asked over plain DNS, which the local network can read. This helps on captive, filtered and censored networks.
+- **Fewer connection attempts left behind.** When a lookup ends while its server is still being dialed, at most two such attempts to each server go on. This saves memory and sockets where resolvers are blocked or slow, and through slow proxies.
+- **Old DNS answers are dropped when they run out.** An idle cache no longer keeps expired answers until the next lookup is stored.
+
 ### Platform post-quantum check
 
 - **The provider checks the platform's own servers.** Each connection to `bringyour.com` or `ur.network` api and connect hosts is also checked against the pinned post-quantum roots. By default a failed check is counted and warned about (at most once per 10 minutes) and the connection goes on. `urnet-tools set platform-auth on` refuses a failed connection, also closing and dialing again the open connections that did not pass, and `off` skips the check. The check authenticates the server only: it gives no post-quantum confidentiality. The environment variable is `URNETWORK_PLATFORM_AUTH`. `urnet-tools status` shows the setting and the result, and `/metrics` adds `urnet_platform_auth_info` and `urnet_platform_auth_checks_total`. Custom api or connect urls are never checked. The default check also sends the platform a count of the check results. See `PLATFORM-AUTH.md`.
