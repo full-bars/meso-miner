@@ -1,4 +1,10 @@
 ## [Unreleased]
+### Platform post-quantum check
+
+- **The provider checks the platform's own servers.** Each connection to `bringyour.com` or `ur.network` api and connect hosts is also checked against the pinned post-quantum roots. By default a failed check is counted and warned about (at most once per 10 minutes) and the connection goes on. `urnet-tools set platform-auth on` refuses a failed connection, and `off` skips the check. The environment variable is `URNETWORK_PLATFORM_AUTH`. `urnet-tools status` shows the setting and the result, and `/metrics` adds `urnet_platform_auth_info` and `urnet_platform_auth_checks_total`. Custom api or connect urls are never checked. The default check also sends the platform a count of the check results. See `PLATFORM-AUTH.md`.
+- **Enforcing comes later.** For now the check ships permissive: it warns and never refuses by default. A future release will change the default to enforcing.
+- **The platform's post-quantum server check is available to PQ-on clients (log mode).** A client given a `PlatformAuthPolicy` asks the platform's api, WebSocket, H1+ and QUIC connections for a proof certified by the pinned ML-DSA-87 roots and checks it against that connection's TLS exporter. Outcomes are counted and reported, nothing is refused (`PlatformAuthRefuseFromRelease` is empty). The provider setting is described under "Platform post-quantum check" above. The pinned roots come from the owner's key ceremony. Followed api connections are keyed weakly, so a closed connection is not retained. See `PLATFORM-AUTH.md`.
+
 ### Extender
 
 - **Every byte the extender moves is counted.** Gossip, the directory feed, probes, the visitor site, name lookups and handshakes now count too. `urnet-tools extender status` and `top` show relayed, extender services and total. The metrics are `urnet_extender_service_bytes_total` and `urnet_extender_all_bytes_total`.
