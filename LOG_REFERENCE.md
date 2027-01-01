@@ -2241,6 +2241,14 @@ Wait until the date and run `provider claim` again. The block number is exact an
 
 `[proxy][scan] started: N proxies, M workers` marks the start of a manual capability refresh. The completion line reports its reason, checked count and duration. Reasons include complete, deadline, deferred, partial, cancelled and panic. A deferred scan means resource pressure kept it paused through its wait window. A recovered-from-panic line identifies a check, pause or scan panic that the worker contained.
 
+## Platform API routes (`[health][api]`)
+
+```
+[health][api] normal direct: ok=412 err=3 avg=210ms rx=1048576 tx=20480 | alt_h3 direct: ok=2 err=0 avg=180ms rx=900 tx=0
+```
+
+The line is written with the other `[health]` lines after the first api request. There is one part for each route that was tried, split into `direct` and `proxy`. The counts are totals since the process started. `ok` is an answered attempt and `err` a failed one. `avg` is the mean time to a full answer. `rx` is the response body bytes read and `tx` the declared request body length, for answered requests. Attempts the provider stopped itself, such as the loser of a race, are only in the `canceled` outcome of `urnet_api_route_requests_total`. `alt_h3` and `alt_whodis` are the routes through the `alt.` host (see `URNETWORK_ALT`).
+
 ## Fatal exits
 
 Every non-zero exit writes `FATAL [exit <code>]: <message>` to stderr and to the RAM log. `docs/Troubleshooting.md` lists every code and its per-command meaning.

@@ -135,6 +135,7 @@ Full reference: [docs/Configuration.md](docs/Configuration.md).
 | `URNETWORK_SKIP_AUDIT` | `1` skips the startup system audit |
 | `URNETWORK_EXTENDER_WEBRTC` | `off` = do not serve or dial the extender's webrtc carrier (on by default). See [Extender](docs/Extender.md#webrtc-carrier) |
 | `URNETWORK_FLEET_AUTO_SIGN` | `0` = never sign a Top 200 fleet binding (same as `--no-fleet-auto-sign`). See [Head Tier](docs/Bittensor-Head-Tier.md#top-200-from-the-app). Commands: `provider fleet leave`, `provider fleet reset` |
+| `URNETWORK_ALT` | `off` = do not use the platform's `alt.` host: the H3 and DNS carriers stay on `connect.`, and api requests lose their two routes through `alt.` (on by default) |
 | `URNETWORK_HOT_RESTART` | Reuse the client login across restarts. On by default; `0` turns it off |
 | `URNETWORK_PLATFORM_AUTH` | Startup default for `platform-auth`: `default`, `on` or `off` |
 
