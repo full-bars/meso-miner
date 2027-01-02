@@ -152,6 +152,17 @@ Rows: billable KiB/s, proxies up (mean), clients (mean), RSS (mean and max), hos
 
 ---
 
+## When the service fails
+
+On Linux with systemd, `start`, `restart`, `update` and `status` add two lines when the provider service is failing. `top` puts the same two lines in its events panel.
+
+```
+why: The provider file can't run on this machine (203/EXEC).
+next: run the installer again to download a fresh copy.
+```
+
+The reason comes from what `systemctl show` reports and from the exit code of `systemctl`. The provider log is not read. A result with no plain wording is shown as systemd reports it, with the command that reads the log. OpenRC, FreeBSD, OpenBSD, macOS and Windows show the same output as before.
+
 ## Heatmap style
 
 The Proxies panel shows a heatmap when the window has room. The count for the direct connection is separate from the proxy counts. Hover or click a cell to see its addresses, states and UDP check results (`ok`, `no UDP`, `mismatch`, `unknown` or `unchecked`). The direct connection appears as `direct (this host)`. The address contains only the proxy host and port. The popup shows traffic since the previous sample, normally about one second, and lifetime billable and total traffic in each direction. Lifetime values resume from the saved per-proxy counters. A question mark means the value is unavailable. The counters cover accepted TCP and UDP traffic over IPv4 and IPv6, including the direct connection. Proxied UDP to IPv6 destinations is relayed only through proxies whose IPv6 check measured TCP and UDP with matching exit addresses. Other proxies refuse it at once.

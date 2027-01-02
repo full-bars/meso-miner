@@ -51,6 +51,8 @@ type topResult struct {
 	snap      *NodeSnapshot
 	cpuWindow *panelCPUWindow
 	err       error
+	// failure is why the provider's service is down, when systemd says.
+	failure   *serviceFailure
 	isTraffic bool
 	traffic   *LiveTraffic
 	// The runtime views of the Internals panel.
@@ -125,7 +127,8 @@ func runTop(ctx context.Context, scr tcellui.Screen, m *topModel, src topSource,
 				case <-ctx.Done():
 				}
 			}()
-			res.snap, res.err = src.Fetch(p)
+			fetched := fetchTopSnapshot(src, p)
+			res.snap, res.err, res.failure = fetched.snap, fetched.err, fetched.failure
 		}()
 	}
 	cpu, hasCPU := src.(panelCPUSource)
@@ -520,6 +523,7 @@ func runTop(ctx context.Context, scr tcellui.Screen, m *topModel, src topSource,
 				m.applyGroups(r.gen, r.groups, r.err)
 			default:
 				m.apply(r.gen, r.snap, r.err)
+				m.applyServiceFailure(r.gen, r.failure)
 			}
 		case <-ticker.C:
 			dirty = true
