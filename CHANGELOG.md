@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Updates
+
+- **`urnet-tools` reaches the new provider right after an update.** After a zero-downtime handoff on Linux, the old provider process stays for up to 30 seconds. An update run in that window could signal the old process, report that the handoff was not confirmed, and leave the previous version running. The tool now picks the process that owns the control socket. If an older `urnet-tools` shows this, or reports `2 providers found` for one unit, wait 30 seconds and run the command again.
+
 ## [v2027.1.1-1140211060-meso] - 2027-01-01
 
 - Settle accepted acknowledgements before closing a send sequence.
